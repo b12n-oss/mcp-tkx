@@ -422,8 +422,8 @@
                 :send-message (fn [m] (json-rpc/handle-message @server-context m))})
        (client/send-first-handshake-message @client-context)
        ;; Wait on the handshake actually completing, not on a fixed number of
-       ;; microtask ticks. `send-first-handshake-message` returns nil rather
-       ;; than its promise, so there is nothing to await directly, and a bare
+       ;; microtask ticks. This test predates `send-first-handshake-message`
+       ;; returning its promise, so it waits on the flag. A bare
        ;; (p/let [_ (p/resolved true)] ...) silently depended on the exact
        ;; length of the server's response promise chain. Any correctness fix
        ;; that added a link to that chain broke this test rather than the code.

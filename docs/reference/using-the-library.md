@@ -12,7 +12,7 @@ The process is best described in the example projects which are well commented:
 1. Create a session with all your resources and customization in it, and put it into an atom.
 2. Create a context hashmap with all your I/O related hooks in it.
 3. When you receive a message, transform it into a Clojure data structure and call `(json-rpc/handle-message context message)`.
-4. If you are implementing a client, send the first message of the initial handshake by calling `(client/send-first-handshake-message context)`.
+4. If you are implementing a client, send the first message of the initial handshake by calling `(client/send-first-handshake-message context)`. It returns a promise that resolves once the handshake is done, and rejects when initialize fails.
 5. Watch it work and enjoy.
 
 ### Example Server Setup

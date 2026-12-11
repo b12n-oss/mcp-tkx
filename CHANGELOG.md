@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 Versions prior to v0.1.0 are considered experimental, their API may change.
 
+## [Unreleased]
+
+### Changed
+- `client/send-first-handshake-message` returns a promise instead of nil. It resolves once `:on-initialized` has run and rejects when initialize fails, so a transport error such as an HTTP 401 reaches the caller instead of showing up as a timeout.
+
 ## [v2026-07-28] - 2026-09-01
 
 ### Added

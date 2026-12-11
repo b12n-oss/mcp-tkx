@@ -336,6 +336,45 @@
 ;; The handshake client must not change
 ;; ---------------------------------------------------------------------------
 
+;; A transport that fails initialize (a 401 over HTTP, say) answers it with
+;; a JSON-RPC error. Before the handshake returned its promise, the caller had
+;; nothing to wait on and saw only its own timeout.
+(deftest handshake-returns-its-promise-test
+  (testing "the promise rejects when initialize fails"
+    (async-test
+     3000
+     (let [client-session (atom (client/create-session {:on-initialized nil}))
+           client-context (atom nil)]
+       (reset! client-context
+               {:session client-session
+                :send-message (fn [m]
+                                (when (= "initialize" (:method m))
+                                  (json-rpc/handle-message @client-context
+                                                           {:jsonrpc "2.0" :id (:id m)
+                                                            :error {:code -32603 :message "HTTP 401"}})))})
+       (-> (client/send-first-handshake-message @client-context)
+           (p/handle (fn [_ error]
+                       (is (some? error) "the handshake promise rejects")
+                       (is (not (:initialized @client-session)))))))))
+  (testing "the promise resolves once :on-initialized has run"
+    (async-test
+     3000
+     (let [ran (atom false)
+           server-session (atom (server/create-session {:on-initialized nil}))
+           client-session (atom (client/create-session {:on-initialized (fn [_] (reset! ran true))}))
+           server-context (atom nil)
+           client-context (atom nil)]
+       (reset! server-context
+               {:session server-session
+                :send-message (fn [m] (json-rpc/handle-message @client-context m))})
+       (reset! client-context
+               {:session client-session
+                :send-message (fn [m] (json-rpc/handle-message @server-context m))})
+       (-> (client/send-first-handshake-message @client-context)
+           (p/then (fn [_]
+                     (is (true? @ran))
+                     (is (true? (:initialized @client-session))))))))))
+
 (deftest handshake-client-unchanged-test
   (testing "a handshake client sends no _meta and expects no round trips"
     (async-test

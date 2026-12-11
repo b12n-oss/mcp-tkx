@@ -594,7 +594,9 @@
      context - The client session context
 
    Returns:
-     nil"
+     A promise. It resolves to nil once the on-initialized callback has run,
+     and rejects when initialize fails, for example when the transport turns
+     a refused connection or an HTTP 401 into a JSON-RPC error."
   [context]
   (let [{:keys [session]} context
         {:keys [client-info
@@ -625,8 +627,8 @@
                          :initialized true
                          :handler-by-method client.handler/handler-by-method-post-initialization)
                   (json-rpc/send-message context (json-rpc/notification "initialized"))
-                  ((user-callback :on-initialized) context)))))
-  nil)
+                  ((user-callback :on-initialized) context)
+                  nil)))))
 
 (defn- default-on-initialized [context]
   (request-prompt-list context)
