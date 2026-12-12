@@ -32,9 +32,11 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
-  # v0.3.2 fixes `jolt run build`/`clean` (docs-engine#3); v0.3.1
-  # added heading anchors.
-  DOCS_ENGINE_REF: v0.3.2
+  # v0.4.5 and later pin jolt-lang/time at a commit whose locale_data.clj
+  # escapes the quotes in its ns docstring. The older pin's unescaped "Mar"
+  # ended the docstring early, which jolt 0.8.25 and later reject as a
+  # malformed ns form, so every build on v0.3.2 failed from 2026-11-18.
+  DOCS_ENGINE_REF: v0.4.8
   BASE_PATH: /mcp-tkx
 
 jobs:
