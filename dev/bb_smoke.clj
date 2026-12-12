@@ -13,7 +13,7 @@
    keyword loses its namespace silently, and no client recognises the
    field afterwards.
 
-   Run it with `bb bb:smoke`, which supplies the classpath. It is not
+   Run it with `jolt bb:smoke`, which supplies the classpath. It is not
    meant to be run bare, because the promesa the main deps pin does not
    work here."
   (:require

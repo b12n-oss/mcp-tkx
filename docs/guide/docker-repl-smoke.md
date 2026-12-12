@@ -32,7 +32,7 @@ service passes `:bind` for exactly this reason.
 ## Start a REPL
 
 ```sh
-bb nrepl
+jolt nrepl
 ```
 
 Then connect however you like. The examples below are what you evaluate.
@@ -191,7 +191,7 @@ caches, generated config and untracked files, and any of them can make a broken
 build look healthy. One did: `.clj-kondo` was ignored wholesale, so a fresh
 clone had none of the linter configs libraries export and `bb check` failed on
 code that was fine. Every existing checkout had a warm cache and could not see
-it. `bb docker:verify` runs the whole gate the same way, from a copy that obeys
+it. `jolt docker:verify` runs the whole gate the same way, from a copy that obeys
 `.dockerignore`.
 
 ## See also

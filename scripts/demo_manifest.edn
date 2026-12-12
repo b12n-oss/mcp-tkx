@@ -1,7 +1,7 @@
 ;; Demo capture for mcp-tkx, driven by screen-grab.
 ;;
-;;   bb demo:record    a GIF per item
-;;   bb demo:shot      a still per item
+;;   jolt demo:record    a GIF per item
+;;   jolt demo:shot      a still per item
 ;;
 ;; The Babashka smoke test is the one thing worth animating here. A still
 ;; shows six ok lines; a GIF shows a real MCP round trip completing on a
@@ -14,9 +14,9 @@
 ;;
 ;; The two scripts/demo-*.sh wrappers exist for one reason: `do script`
 ;; opens a NEW shell in the user's HOME, so this manifest's :cwd never
-;; reaches the recorded command. A bare `bb bb:smoke` there fails with
-;; "File does not exist: bb:smoke", because babashka falls back to
-;; treating a task name as a script path when no bb.edn is in scope. The
+;; reaches the recorded command. A bare `jolt bb:smoke` there fails with
+;; "unknown command or task: bb:smoke", because jolt reads tasks from the
+;; deps.edn in the current directory and there is none in HOME. The
 ;; wrappers self-locate, so a clone anywhere works and no absolute path
 ;; has to survive EDN, then sh, then AppleScript quoting.
 ;;
@@ -38,8 +38,8 @@
 {:driver   :spawn
  :out-dir  "docs/demos"
  :title    "mcp-tkx demos"
- :preamble "Recorded with screen-grab (https://github.com/burinc/b12n-screen-grab). Regenerate with `bb demo:record`."
- ;; Relative on purpose. bb demo:record runs from the repo root, and the
+ :preamble "Recorded with screen-grab (https://github.com/burinc/b12n-screen-grab). Regenerate with `jolt demo:record`."
+ ;; Relative on purpose. jolt demo:record runs from the repo root, and the
  ;; demo-*.sh wrappers self-locate, so no absolute path belongs in here.
  :cwd      "."
  ;; 15s covers the wrapper: 3s lead-in, the run (sub-second warm, a few
@@ -49,7 +49,7 @@
  :examples
  [{:id     "bb-smoke"
    :group  "babashka"
-   :desc   "`bb bb:smoke` driving a real tools/list and tools/call through a server session on Babashka. Six checks, and the round trip completing is the point: loading proves nothing here, because both problems it guards against sit behind a require that succeeds."
+   :desc   "`jolt bb:smoke` driving a real tools/list and tools/call through a server session on Babashka. Six checks, and the round trip completing is the point: loading proves nothing here, because both problems it guards against sit behind a require that succeeds."
    :src    "dev/bb_smoke.clj"
    :target {:app "iTerm2"}
    :run    "sh scripts/demo-open-terminal.sh"}]

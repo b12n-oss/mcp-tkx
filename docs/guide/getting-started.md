@@ -13,9 +13,10 @@
 |---|---|---|
 | **JDK 17+** | Required for Clojure CLI and the JVM execution path | [Adoptium](https://adoptium.net) or `brew install temurin@21` |
 | **Clojure CLI 1.11+** | `clj` / `clojure` commands | `brew install clojure/tools/clojure` |
-| **Babashka 1.3.0+** *(recommended)* | The `bb example:*` shortcuts | `brew install borkdude/brew/babashka` |
+| **jolt** *(recommended)* | Runs the project's tasks, such as the `jolt example:*` shortcuts and the `jolt ci` gate | see [jolt-lang/jolt](https://github.com/jolt-lang/jolt) |
+| **Babashka 1.13.220+** *(optional)* | Only for `jolt bb:smoke`, which checks the library on Babashka. `jolt ci` skips that step without it | `brew install borkdude/brew/babashka` |
 | **Node.js 20+** *(only if you want the cljs path)* | `shadow-cljs compile` + `node out/...js` | `brew install node` |
-| **clj-kondo** *(to run the gate)* | `bb check` and `bb ci` shell out to it by name | `brew install borkdude/brew/clj-kondo` |
+| **clj-kondo** *(to run the gate)* | `jolt check` and `jolt ci` shell out to it by name | `brew install borkdude/brew/clj-kondo` |
 | **`npm install`** *(to run the full test suite)* | The ClojureScript suite needs the `ws` package that `package.json` declares. Only bites on Node 20, since Node 22 has a built-in WebSocket and never reaches for it | run it once at the repo root |
 | **`@modelcontextprotocol/inspector`** *(for smoke testing)* | Browser-based MCP client to drive your server in dev | `npx @modelcontextprotocol/inspector ...` (no install needed) |
 
@@ -53,7 +54,7 @@ If you are working on this fork itself, or want it on your classpath without pin
 The toolkit ships a complete worked example at `example/cljc-server-stdio/`. Run it:
 
 ```sh
-bb example:server:stdio
+jolt example:server:stdio
 # or directly
 clojure -X:mcp-server   # with cwd = example/cljc-server-stdio
 ```

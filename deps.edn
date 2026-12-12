@@ -16,7 +16,7 @@
              :extra-deps  {lambdaisland/kaocha      {:mvn/version "1.91.1392"}
                            lambdaisland/kaocha-cljs {:mvn/version "1.9.181"}}
              :main-opts   ["-m" "kaocha.runner"]}
-  ;; Coverage, JVM only. Run via `bb coverage`.
+  ;; Coverage, JVM only. Run via `jolt coverage`.
   ;;
   ;; Cloverage does not support ClojureScript, and normally that would
   ;; matter for a CLJC library whose suite runs on both. It does not
@@ -33,7 +33,7 @@
                            "--src-ns-path" "src"
                            "--test-ns-path" "test"]}
 
-  ;; Babashka only. Run via `bb bb:smoke`.
+  ;; Babashka only. Run via `jolt bb:smoke`.
   ;;
   ;; Babashka needs promesa 12: promesa 11 has a deftype implementing
   ;; java.util.function.Supplier that SCI rejects, so every handler fails
@@ -89,4 +89,814 @@
   {:extra-deps {slipset/deps-deploy {:mvn/version "0.2.5"}}
    :exec-fn    deps-deploy.deps-deploy/deploy
    :exec-args  {:installer :remote
-                :artifact  "mcp-tkx.jar"}}}}
+                :artifact  "mcp-tkx.jar"}}}
+
+ ;; Tasks run with jolt: `jolt <task>`, `jolt info`, `jolt tasks`. They moved
+ ;; here from bb.edn on 2026-12-12. Babashka is still a supported runtime
+ ;; for the library, which `jolt bb:smoke` checks, but it no longer runs
+ ;; the tasks. The Clojure CLI reads this file as plain EDN, so no reader
+ ;; macros in a task body: (re-pattern ...), (deref ...), (fn [x] ...).
+ :tasks
+ {:requires ([babashka.process :as p]
+             [babashka.fs :as fs]
+             [clojure.string :as str])
+
+  :init
+  (do
+    (def bold "\033[1m")
+    (def green "\033[0;32m")
+    (def yellow "\033[1;33m")
+    (def red "\033[0;31m")
+    (def cyan "\033[0;36m")
+    (def reset "\033[0m")
+
+    (defn color [c text] (str c text reset))
+    (defn step [n text] (println (color yellow (str "Step " n ":")) text))
+    (defn success [text] (println (color green (str "✅ " text))))
+    (defn error-msg [text] (println (color red (str "❌ " text))))
+    (defn info [text] (println (color cyan (str "ℹ️  " text))))
+    (defn warn [text] (println (color yellow (str "⚠️  " text))))
+    (defn header [text]
+      (println)
+      (println (color bold text))
+      (println (apply str (repeat (count text) "="))))
+
+    ;; --- documentation site -------------------------------------------------
+    ;; The generator lives in jlt-commons/docs-engine, not here. The site is
+    ;; built in CI (.github/workflows/site.yml, which pins an engine tag), so
+    ;; these tasks exist only for local preview and are the one place that
+    ;; needs a checkout of the engine on disk.
+    (def repo-root (str (fs/parent (fs/absolutize "deps.edn"))))
+
+    (def docs-engine-repo "https://github.com/jlt-commons/docs-engine")
+
+    (defn docs-engine-dir
+      "Where the engine is checked out: $DOCS_ENGINE, else a sibling
+       directory, else the usual spot. nil when none of them exist."
+      []
+      (let [home (System/getProperty "user.home")]
+        (->> [(System/getenv "DOCS_ENGINE")
+              "../docs-engine"
+              (str home "/dev/jlt-commons/docs-engine")]
+             (remove nil?)
+             (filter (fn [d] (fs/exists? (fs/file d "src" "site" "core.clj"))))
+             first)))
+
+    (defn site-task
+      "Runs one of the engine's tasks against this project."
+      [task & args]
+      (if-let [engine (docs-engine-dir)]
+        (let [argv (into ["jolt" "run" task repo-root] (remove nil? args))
+              res  (apply p/shell {:dir (str engine) :continue true} argv)]
+          (when-not (zero? (:exit res)) (System/exit (:exit res))))
+        (do
+          (println "The docs engine is not checked out anywhere I looked:")
+          (println "  $DOCS_ENGINE, ../docs-engine, ~/dev/jlt-commons/docs-engine")
+          (println)
+          (println "  git clone" docs-engine-repo "../docs-engine")
+          (println)
+          (println "CI does not need this. It checks the engine out itself.")
+          (System/exit 1))))
+
+    ;; --- clojure-lsp across every project in the repo ------------------------
+    ;; example/* are separate deps.edn projects. clojure-lsp resolves one
+    ;; classpath per --project-root, so a single invocation at the repo root
+    ;; sees src/ and test/ and nothing under example/. Each project therefore
+    ;; needs its own run.
+    (defn lsp-project-roots
+      "The repo root, then every example/* directory that has a deps.edn."
+      []
+      (into [repo-root]
+            (->> (fs/list-dir (fs/file repo-root "example"))
+                 (filter (fn [d] (fs/exists? (fs/file d "deps.edn"))))
+                 (map str)
+                 sort)))
+
+    (defn lsp-across-projects
+      "Runs `clojure-lsp <args> --project-root R` for every project R.
+       Returns the number that failed, after running all of them, so one
+       bad project does not hide the state of the rest."
+      [& args]
+      (reduce (fn [failed root]
+                (println (str "  " (if (= root repo-root) "." (str/replace root (str repo-root "/") ""))))
+                (let [argv (concat ["clojure-lsp"] args ["--project-root" root])
+                      {:keys [exit]} (apply p/shell {:continue true} argv)]
+                  (if (zero? exit) failed (inc failed))))
+              0
+              (lsp-project-roots))))
+
+  ;; =============================================================================
+  ;; Development Tasks
+  ;; =============================================================================
+
+  dev
+  {:doc "Start nREPL with CIDER middleware for development"
+   :task (do
+           (header "🔧 Starting Development REPL")
+           (info "nREPL server with CIDER middleware on port 7777")
+           (p/shell "clj" "-M:dev:nrepl" "-m" "nrepl.cmdline"
+                    "--port" "7777"
+                    "--middleware" "[cider.nrepl/cider-middleware]"
+                    "--interactive"))}
+
+  nrepl
+  {:doc "Start plain nREPL server on port 7777"
+   :task (do
+           (header "🔧 Starting nREPL Server")
+           (info "nREPL listening on port 7777")
+           (p/shell "clj" "-M:nrepl"))}
+
+  repl
+  {:doc "Start basic Clojure REPL"
+   :override-builtin true
+   :task (do
+           (info "Starting Clojure REPL...")
+           (p/shell "clj" "-M:dev"))}
+
+  ;; =============================================================================
+  ;; Example Servers
+  ;; =============================================================================
+
+  example:server:stdio
+  {:doc "Run example stdio MCP server (CLJ)"
+   :task (do
+           (header "🚀 Starting Example Stdio Server (CLJ)")
+           (info "MCP server communicating via stdin/stdout")
+           ;; -X, not -M -m. `main` takes an options map and is wired as the
+           ;; :mcp-server alias's :exec-fn, so `-m` cannot find a `-main`.
+           (p/shell {:dir "example/cljc-server-stdio"}
+                    "clojure" "-X:mcp-server"))}
+
+  example:server:sse
+  {:doc "Run example SSE MCP server"
+   :task (do
+           (header "🚀 Starting Example SSE Server")
+           (info "MCP server with SSE transport")
+           ;; -X, not -M -m. Same reason as the stdio server above.
+           (p/shell {:dir "example/clj-server-sse"}
+                    "clojure" "-X:mcp-server"))}
+
+  example:server:streamable-http
+  {:doc "Run example Streamable HTTP MCP server (2025-03-26+)"
+   :task (do
+           (header "🚀 Starting Example Streamable HTTP Server")
+           (info "MCP server with Streamable HTTP transport (single /mcp endpoint)")
+           (p/shell {:dir "example/clj-server-streamable-http"}
+                    "clojure" "-X:mcp-server"))}
+
+  example:server:streamable-http:2026
+  {:doc "Run example Streamable HTTP MCP server (2026-07-28, stateless)"
+   :task (do
+           (header "🚀 Starting Example 2026-07-28 Streamable HTTP Server")
+           (info "No session, no GET endpoint. POST only, plus one SSE stream")
+           (info "per subscriptions/listen. Listens on 127.0.0.1:7927")
+           (p/shell {:dir "example/clj-server-streamable-http"}
+                    "clojure" "-M" "-m" "example.my-server-2026"))}
+
+  example:client:stdio
+  {:doc "Run example stdio MCP client (CLJ)"
+   :task (do
+           (header "🔌 Starting Example Stdio Client (CLJ)")
+           (info "MCP client connecting to a server")
+           (p/shell {:dir "example/cljc-client-stdio"}
+                    "clj" "-M" "-m" "example.my-client"))}
+
+  ;; =============================================================================
+  ;; Testing
+  ;; =============================================================================
+
+  test
+  {:doc "Run all tests with Kaocha"
+   :task (do
+           (header "🧪 Running Tests")
+           (let [{:keys [exit]} (p/shell {:continue true} "clj" "-M:test")]
+             (System/exit exit)))}
+
+  test:watch
+  {:doc "Run tests in watch mode"
+   :task (do
+           (header "🧪 Running Tests (Watch Mode)")
+           (info "Tests will re-run on file changes")
+           (p/shell "clj" "-M:test" "--watch"))}
+
+  test:focus
+  {:doc "Run focused tests (use --focus flag)"
+   :task (let [args *command-line-args*]
+           (header "🧪 Running Focused Tests")
+           (if (empty? args)
+             (do
+               (info "Usage: jolt test:focus <namespace>")
+               (info "Example: jolt test:focus mcp-toolkit.core-test"))
+             (let [{:keys [exit]} (p/shell {:continue true}
+                                           "clj" "-M:test" "--focus" (first args))]
+               (System/exit exit))))}
+
+  test:cljs
+  {:doc "Run ClojureScript tests"
+   :task (do
+           (header "🧪 Running ClojureScript Tests")
+           (let [{:keys [exit]} (p/shell {:continue true}
+                                         "clj" "-M:test" "--focus" ":kaocha/type :kaocha.type/cljs")]
+             (System/exit exit)))}
+
+  coverage
+  {:doc "Test coverage report via cloverage (JVM only; see deps.edn :coverage)"
+   :task (do
+           (header "📊 Measuring Test Coverage")
+           (info "JVM only. src/ has no reader conditionals, so this covers")
+           (info "every line the ClojureScript build compiles too.")
+           (let [{:keys [exit]} (p/shell {:continue true} "clj" "-M:coverage" "--text")]
+             (if (zero? exit)
+               (success "HTML report: target/coverage/index.html")
+               (error-msg "Coverage run failed"))
+             (System/exit exit)))}
+
+  ;; =============================================================================
+  ;; Documentation site (jlt-commons/docs-engine)
+  ;; =============================================================================
+
+  docker:verify
+  {:doc "Run jolt ci in a clean container, as a fresh clone would see it"
+   :task (do
+           (header "🐳 Clean-room verification")
+           (info "Builds from a COPY that obeys .dockerignore, so the container")
+           (info "sees what a clone sees and none of this machine's state.")
+           (println)
+           ;; .dockerignore standing in for .gitignore is the whole mechanism.
+           ;; If the two drift, the container stops being a faithful clone and
+           ;; the check quietly loses its value, so this refuses to run.
+           (let [lines (fn [f]
+                         (->> (str/split-lines (slurp f))
+                              (map str/trim)
+                              (remove str/blank?)
+                              (remove (fn [l] (str/starts-with? l "#")))
+                              set))
+                 git (lines ".gitignore")
+                 dock (lines ".dockerignore")
+                 missing (sort (remove dock git))]
+             (when (seq missing)
+               (error-msg "These .gitignore entries are missing from .dockerignore:")
+               (doseq [m missing] (println (str "  " m)))
+               (println)
+               (error-msg "The container would keep files a fresh clone does not have.")
+               (System/exit 1))
+             (success "ignore files agree"))
+           (println)
+           (let [{:keys [exit]} (p/shell {:continue true}
+                                         "docker" "compose" "run" "--rm" "verify")]
+             (System/exit exit)))}
+
+  docs:blocks
+  {:doc "Read every fenced Clojure block in the docs and report what will not parse"
+   :task (do
+           (header "📖 Checking documentation code blocks")
+           (info "A block a reader copies should compile. One in the 2025-06-18")
+           (info "migration was a close paren short and two reviews read past it.")
+           (let [{:keys [exit]} (p/shell {:continue true}
+                                         "jolt" "-e"
+                                         "(load-file \"dev/check_blocks.clj\") (check-blocks/-main)")]
+             (System/exit exit)))}
+
+  docs:links
+  {:doc "Check every markdown link resolves, in the repo and on the built site"
+   :task (do
+           (header "🔗 Checking documentation links")
+           (info "Two audiences: a reader in the repo, and a reader on the site")
+           (let [{:keys [exit]} (p/shell {:continue true}
+                                         "jolt" "-e"
+                                         "(load-file \"dev/check_links.clj\") (check-links/-main)")]
+             (System/exit exit)))}
+
+  bb:smoke
+  {:doc "Run a real MCP round trip on Babashka (needs bb 1.13.220 or newer)"
+   :task (do
+           (header "\uD83C\uDF3F Babashka smoke test")
+           (info "Loading is not the same as working, so this drives a real dispatch")
+           ;; Version gate first. Below 1.13.220 the require itself fails on a
+           ;; missing ReentrantLock, and that error says nothing about which
+           ;; babashka you need.
+           ;; The bb this launches, not the runner: tasks run on jolt now.
+           (when-not (fs/which "bb")
+             (error-msg "No bb on PATH, so there is no Babashka to test.")
+             (println "    mise use \"github:babashka/babashka@1.13.220\"")
+             (System/exit 2))
+           (let [raw   (-> (p/shell {:out :string} "bb" "--version") :out str/trim
+                           (str/replace (re-pattern "^babashka v") ""))
+                 parts (mapv (fn [x] (or (parse-long x) 0))
+                             (take 3 (str/split (str raw) (re-pattern "\\."))))]
+             (when (neg? (compare parts [1 13 220]))
+               (error-msg (str "This babashka is " raw ". The library needs 1.13.220 or newer."))
+               (info "Babashka gained java.util.concurrent.locks.ReentrantLock in 1.13.220,")
+               (info "which promesa imports unconditionally. Install a newer one with:")
+               (println "    mise use \"github:babashka/babashka@1.13.220\"")
+               ;; 2, not 1. `jolt ci` treats 2 as "could not run here" and keeps
+               ;; going, and 1 as a real failure. Both are non-zero, so running
+               ;; this task directly still reports trouble.
+               (System/exit 2)))
+           ;; The :babashka alias overrides promesa to 12. See deps.edn for why
+           ;; that override is scoped here instead of being the project pin.
+           (let [cp (:out (p/shell {:out :string} "clojure" "-A:babashka" "-Spath"))
+                 {:keys [exit]} (p/shell {:continue true}
+                                         "bb" "--classpath" (str/trim cp)
+                                         "-e" "(load-file \"dev/bb_smoke.clj\") (bb-smoke/-main)")]
+             (System/exit exit)))}
+
+  demo:record
+  {:doc "Record a demo GIF per item, via screen-grab (macOS, needs Screen Recording)"
+   :task (do
+           (header "\uD83C\uDFAC Recording demo GIFs")
+           (info "Opens a real window and captures it. Not for an unattended run.")
+           (let [{:keys [exit]} (apply p/shell {:continue true}
+                                       "screen-grab" "record"
+                                       "--manifest" "scripts/demo_manifest.edn"
+                                       *command-line-args*)]
+             (System/exit exit)))}
+
+  demo:shot
+  {:doc "Capture a still per item, via screen-grab"
+   :task (let [{:keys [exit]} (apply p/shell {:continue true}
+                                     "screen-grab" "shot"
+                                     "--manifest" "scripts/demo_manifest.edn"
+                                     *command-line-args*)]
+           (System/exit exit))}
+
+  site:build
+  {:doc "Build the documentation site into _site/ (needs a docs-engine checkout)"
+   :task (do
+           (header "📄 Building Documentation Site")
+           (site-task "build"))}
+
+  site:serve
+  {:doc "Build the docs site and serve it locally (jolt site:serve [port], default 3000)"
+   :task (do
+           (header "📄 Serving Documentation Site")
+           (site-task "serve" (first *command-line-args*)))}
+
+  site:clean
+  {:doc "Delete the _site/ build output"
+   :task (site-task "clean")}
+
+  ;; =============================================================================
+  ;; Linting (clj-kondo)
+  ;; =============================================================================
+
+  lint
+  {:doc "Run clj-kondo linter on source files"
+   :task (let [{:keys [exit]} (p/shell {:continue true} "clj-kondo" "--lint" "src")]
+           (System/exit exit))}
+
+  lint:all
+  {:doc "Lint src, test, and example directories"
+   :task (let [{:keys [exit]} (p/shell {:continue true}
+                                       "clj-kondo" "--lint" "src" "test" "example")]
+           (System/exit exit))}
+
+  ;; =============================================================================
+  ;; LSP Tasks (clojure-lsp)
+  ;; =============================================================================
+
+  lsp:format
+  {:doc "Format all Clojure files"
+   :task (do
+           (println "\n🎨 Formatting Code with clojure-lsp")
+           (println "===================================")
+           (let [failed (lsp-across-projects "format")]
+             (if (zero? failed)
+               (println "✅ Code formatted!")
+               (do
+                 (println (str "❌ Formatting failed in " failed " project(s)"))
+                 (System/exit 1)))))}
+
+  lsp:format-check
+  {:doc "Check formatting without making changes (dry run)"
+   :task (do
+           (println "\n🔍 Checking Code Formatting")
+           (println "===========================")
+           (let [failed (lsp-across-projects "format" "--dry")]
+             (if (zero? failed)
+               (println "✅ All files properly formatted!")
+               (do
+                 (println "⚠️  Files need formatting (see diff above)")
+                 (println "ℹ️  Run 'jolt lsp:format' to fix")
+                 (System/exit 1)))))}
+
+  lsp:clean-ns
+  {:doc "Clean and organize ns forms"
+   :task (do
+           (println "\n🧹 Cleaning Namespace Forms")
+           (println "===========================")
+           (let [failed (lsp-across-projects "clean-ns")]
+             (if (zero? failed)
+               (println "✅ Namespaces cleaned!")
+               (do
+                 (println (str "❌ clean-ns failed in " failed " project(s)"))
+                 (System/exit 1)))))}
+
+  lsp:clean-ns-check
+  {:doc "Check ns forms without making changes (dry run)"
+   :task (do
+           (println "\n🔍 Checking Namespace Forms")
+           (println "===========================")
+           (let [failed (lsp-across-projects "clean-ns" "--dry")]
+             (if (zero? failed)
+               (println "✅ All namespace forms are clean!")
+               (do
+                 (println "⚠️  Namespaces need cleaning (see diff above)")
+                 (println "ℹ️  Run 'jolt lsp:clean-ns' to fix")
+                 (System/exit 1)))))}
+
+  lsp:diagnostics
+  {:doc "Run clojure-lsp diagnostics"
+   :task (do
+           (println "\n🔬 Running LSP Diagnostics")
+           (println "=========================")
+           (let [{:keys [exit]} (p/shell {:continue true}
+                                         "clojure-lsp" "diagnostics"
+                                         "--project-root" (str (fs/cwd)))]
+             (if (zero? exit)
+               (println "✅ No diagnostics found!")
+               (do
+                 (println "⚠️  Diagnostics found (see above)")
+                 (System/exit exit)))))}
+
+  lsp:check
+  {:doc "Run all LSP checks (format + clean-ns + diagnostics) - dry run"
+   :task (do
+           (println "\n🔍 Running All LSP Checks")
+           (println "=========================")
+           (step 1 "Checking code formatting...")
+           (let [{:keys [exit]} (p/shell {:continue true}
+                                         "clojure-lsp" "format" "--dry"
+                                         "--project-root" (str (fs/cwd)))]
+             (when-not (zero? exit)
+               (println "⚠️  Formatting issues found")
+               (println "ℹ️  Run 'jolt lsp:format' to fix")))
+           (println)
+           (step 2 "Checking namespace forms...")
+           (let [{:keys [exit]} (p/shell {:continue true}
+                                         "clojure-lsp" "clean-ns" "--dry"
+                                         "--project-root" (str (fs/cwd)))]
+             (when-not (zero? exit)
+               (println "⚠️  Namespace issues found")
+               (println "ℹ️  Run 'jolt lsp:clean-ns' to fix")))
+           (println)
+           (step 3 "Running diagnostics...")
+           (let [{:keys [exit]} (p/shell {:continue true}
+                                         "clojure-lsp" "diagnostics"
+                                         "--project-root" (str (fs/cwd)))]
+             (if (zero? exit)
+               (println "\n✅ All LSP checks passed!")
+               (do
+                 (println "\n⚠️  Some issues found (see above)")
+                 (System/exit 1)))))}
+
+  lsp:fix
+  {:doc "Fix all auto-fixable issues (format + clean-ns)"
+   :task (do
+           (println "\n🔧 Fixing Code with LSP")
+           (println "=======================")
+           (step 1 "Formatting code...")
+           (p/shell {:continue true}
+                    "clojure-lsp" "format"
+                    "--project-root" (str (fs/cwd)))
+           (println)
+           (step 2 "Cleaning namespaces...")
+           (p/shell {:continue true}
+                    "clojure-lsp" "clean-ns"
+                    "--project-root" (str (fs/cwd)))
+           (println "\n✅ All auto-fixes applied!")
+           (println "ℹ️  Run 'jolt lsp:diagnostics' to check remaining issues"))}
+
+  ;; =============================================================================
+  ;; Code Quality Checks
+  ;; =============================================================================
+
+  check
+  {:doc "⭐ Fast checks (compile + lint) - use before committing"
+   :task (do
+           (println "🔍 Running fast checks...")
+           (println "")
+           (step 1 "Compile check...")
+           (p/shell "clj" "-M:dev" "-e" "(require 'mcp-toolkit.server)")
+           (println)
+           (step 2 "Lint check...")
+           (let [{:keys [exit]} (p/shell {:continue true} "clj-kondo" "--lint" "src")]
+             (if (zero? exit)
+               (println "\n✅ All fast checks passed!")
+               (do
+                 (println "\n⚠️  Lint warnings found (see above)")
+                 (System/exit exit)))))}
+
+  check:full
+  {:doc "Comprehensive checks (compile + lint + LSP format + clean-ns)"
+   :task (do
+           (println "\n🔍 Running Comprehensive Pre-commit Checks")
+           (println "==========================================")
+           (step 1 "Checking compilation...")
+           (p/shell "clj" "-M:dev" "-e" "(require 'mcp-toolkit.server)")
+           (println)
+           (step 2 "Running clj-kondo lint...")
+           (let [{:keys [exit]} (p/shell {:continue true} "clj-kondo" "--lint" "src")]
+             (when-not (zero? exit)
+               (println "⚠️  Lint warnings found")))
+           (println)
+           (step 3 "Checking code formatting...")
+           (let [{:keys [exit]} (p/shell {:continue true}
+                                         "clojure-lsp" "format" "--dry"
+                                         "--project-root" (str (fs/cwd)))]
+             (when-not (zero? exit)
+               (println "⚠️  Formatting issues found")
+               (println "ℹ️  Run 'jolt lsp:format' to fix")))
+           (println)
+           (step 4 "Checking namespace forms...")
+           (let [{:keys [exit]} (p/shell {:continue true}
+                                         "clojure-lsp" "clean-ns" "--dry"
+                                         "--project-root" (str (fs/cwd)))]
+             (when-not (zero? exit)
+               (println "⚠️  Namespace issues found")
+               (println "ℹ️  Run 'jolt lsp:clean-ns' to fix")))
+           (println "\n✅ All comprehensive checks complete!")
+           (println "ℹ️  Fix issues with 'jolt lsp:fix' if needed"))}
+
+  ci
+  {:doc "Full CI pipeline (clean + compile + lint + test + babashka smoke)"
+   :task (do
+           (step 1 "Cleaning...")
+           ;; .cljs_node_repl holds kaocha-cljs's compiled output. Leaving it
+           ;; means the cljs suite can run against a stale build of src/ and
+           ;; report failures, or passes, that the current tree does not
+           ;; produce. It cost several confusing runs before it was spotted.
+           (doseq [dir ["target" ".cpcache" "classes" "out" ".cljs_node_repl"]]
+             (fs/delete-tree dir))
+           (println)
+           (step 2 "Compiling...")
+           (p/shell "clj" "-M:dev" "-e" "(require 'mcp-toolkit.server)")
+           (println)
+           (step 3 "Linting...")
+           (p/shell "clj-kondo" "--lint" "src")
+           (println)
+           (step 4 "Running tests...")
+           (p/shell "clj" "-M:test")
+           (println)
+           (step 5 "Babashka round trip...")
+           ;; Skipped, not failed, when bb is missing or too old. jolt runs the
+           ;; tasks, so someone without a new enough bb should not be blocked
+           ;; by a runtime they are not touching. bb:smoke exits 2
+           ;; for "could not run" and 1 for "ran and failed", and only the
+           ;; second is a gate failure.
+           (let [{:keys [exit]} (p/shell {:continue true} "jolt" "bb:smoke")]
+             (cond
+               (zero? exit)
+               nil
+
+               (= 2 exit)
+               (warn "Babashka smoke skipped, see the message above. Not a CI failure.")
+
+               :else
+               (do (error-msg "Babashka smoke test failed.")
+                   (System/exit exit))))
+           (println "\n✅ CI checks complete!"))}
+
+  ;; =============================================================================
+  ;; Git Hooks
+  ;; =============================================================================
+
+  hooks:install
+  {:doc "Install FAST git pre-commit hook (lint only, ~2s)"
+   :task (do
+           (println "\n🪝 Installing FAST Git Pre-commit Hook")
+           (println "======================================")
+           (let [hook-path ".git/hooks/pre-commit"
+                 hook-content "#!/bin/bash
+
+# mcp-toolkit pre-commit hook (FAST - lint only)
+# For comprehensive checks, run 'jolt check' or 'jolt check:full' manually
+
+set -e
+
+echo \"🔍 Running fast pre-commit check (lint only)...\"
+echo \"================================================\"
+
+# Quick lint check only - takes ~2 seconds
+clj-kondo --lint src
+
+echo \"\"
+echo \"✅ Lint check passed!\"
+echo \"ℹ️  For full checks: jolt check (or jolt check:full for LSP)\"
+"]
+             (spit hook-path hook-content)
+             (p/shell "chmod" "+x" hook-path)
+             (println "✅ Fast pre-commit hook installed (lint only, ~2s)")
+             (println "ℹ️  Hook will run automatically on 'git commit'")
+             (println "ℹ️  To skip: git commit --no-verify")
+             (println "ℹ️  For full hook: jolt hooks:install:full")))}
+
+  hooks:install:full
+  {:doc "Install FULL git pre-commit hook (compile + lint + LSP, ~30s)"
+   :task (do
+           (println "\n🪝 Installing FULL Git Pre-commit Hook")
+           (println "======================================")
+           (let [hook-path ".git/hooks/pre-commit"
+                 hook-content "#!/bin/bash
+
+# mcp-toolkit pre-commit hook (FULL - compile + lint + LSP)
+# For faster iteration, use 'jolt hooks:install' instead
+
+set -e
+
+echo \"🔍 Running FULL pre-commit checks...\"
+echo \"=====================================\"
+
+# Step 1: Compile check
+echo \"\"
+echo \"Step 1: Checking compilation...\"
+clojure -M:dev -e \"(require 'mcp-toolkit.server)\"
+
+# Step 2: Lint check
+echo \"\"
+echo \"Step 2: Running clj-kondo lint...\"
+clj-kondo --lint src
+
+# Step 3: Format check
+echo \"\"
+echo \"Step 3: Checking code formatting...\"
+clojure-lsp format --dry --project-root \"$(pwd)\" || {
+    echo \"❌ Files need formatting. Run 'jolt lsp:format' to fix.\"
+    exit 1
+}
+echo \"✅ Formatting OK\"
+
+# Step 4: Clean-ns check
+echo \"\"
+echo \"Step 4: Checking namespace forms...\"
+clojure-lsp clean-ns --dry --project-root \"$(pwd)\" || {
+    echo \"❌ Namespaces need cleaning. Run 'jolt lsp:clean-ns' to fix.\"
+    exit 1
+}
+echo \"✅ Namespaces OK\"
+
+echo \"\"
+echo \"=====================================\"
+echo \"✅ All pre-commit checks passed!\"
+"]
+             (spit hook-path hook-content)
+             (p/shell "chmod" "+x" hook-path)
+             (println "✅ Full pre-commit hook installed (compile + lint + LSP)")
+             (println "ℹ️  Hook will run automatically on 'git commit'")
+             (println "ℹ️  To skip: git commit --no-verify")
+             (println "ℹ️  For fast hook: jolt hooks:install")))}
+
+  hooks:uninstall
+  {:doc "Remove git pre-commit hook"
+   :task (do
+           (let [hook-path ".git/hooks/pre-commit"]
+             (when (fs/exists? hook-path)
+               (fs/delete hook-path)
+               (println "✅ Pre-commit hook removed!"))
+             (when-not (fs/exists? hook-path)
+               (println "ℹ️  No pre-commit hook found"))))}
+
+  ;; =============================================================================
+  ;; Build & Deploy
+  ;; =============================================================================
+
+  clean
+  {:doc "Clean build artifacts"
+   :task (do
+           (header "🧹 Cleaning Build Artifacts")
+           ;; .cljs_node_repl is kaocha-cljs's compiled output. Without it a
+           ;; "clean" leaves the cljs suite testing a stale build of src/.
+           (doseq [dir ["target" ".cpcache" "classes" "out" ".cljs_node_repl"]]
+             (fs/delete-tree dir))
+           (success "Cleaned"))}
+
+  jar
+  {:doc "Build library JAR"
+   :task (do
+           (header "📦 Building JAR")
+           (p/shell "clj" "-X:jar")
+           (success "JAR built"))}
+
+  deploy
+  {:doc "Deploy to Clojars (UNUSED: no release is planned, see ROADMAP.md)"
+   :task (do
+           (header "🚀 Deploying to Clojars")
+           (if (and (System/getenv "CLOJARS_USERNAME")
+                    (System/getenv "CLOJARS_PASSWORD"))
+             (do
+               (p/shell "clj" "-X:deploy")
+               (success "Deployed to Clojars!"))
+             (do
+               (error-msg "CLOJARS_USERNAME and CLOJARS_PASSWORD must be set")
+               (System/exit 1))))}
+
+  ;; =============================================================================
+  ;; Dependencies
+  ;; =============================================================================
+
+  deps
+  {:doc "Download and cache dependencies"
+   :task (do
+           (header "📦 Downloading Dependencies")
+           (p/shell "clj" "-P")
+           (p/shell "clj" "-P" "-M:dev")
+           (p/shell "clj" "-P" "-M:test")
+           (success "Dependencies cached"))}
+
+  deps:tree
+  {:doc "Show dependency tree"
+   :task (p/shell "clj" "-Stree")}
+
+  outdated
+  {:doc "Check for outdated dependencies"
+   :task (do
+           (header "🔍 Checking Outdated Dependencies")
+           (p/shell {:continue true} "clj" "-M:outdated"))}
+
+  outdated:upgrade
+  {:doc "Upgrade outdated dependencies"
+   :task (do
+           (header "⬆️  Upgrading Dependencies")
+           (p/shell "clj" "-M:outdated" "--upgrade"))}
+
+  ;; =============================================================================
+  ;; Utilities
+  ;; =============================================================================
+
+  loc
+  {:doc "Count lines of code"
+   :task (let [clj-files (concat (fs/glob "src" "**/*.clj")
+                                 (fs/glob "src" "**/*.cljc")
+                                 (fs/glob "src" "**/*.cljs"))
+               lines (map (fn [f] (count (str/split-lines (slurp (str f))))) clj-files)
+               total (reduce + 0 lines)]
+           (println (str "📊 Source lines: " total))
+           (println (str "📁 Files: " (count clj-files))))}
+
+  loc:all
+  {:doc "Count lines of code (including tests and examples)"
+   :task (let [all-files (concat
+                          (fs/glob "src" "**/*.clj")
+                          (fs/glob "src" "**/*.cljc")
+                          (fs/glob "src" "**/*.cljs")
+                          (fs/glob "test" "**/*.clj")
+                          (fs/glob "test" "**/*.cljc")
+                          (fs/glob "test" "**/*.cljs")
+                          (fs/glob "example" "**/*.clj")
+                          (fs/glob "example" "**/*.cljc")
+                          (fs/glob "example" "**/*.cljs"))
+               lines (map (fn [f] (count (str/split-lines (slurp (str f))))) all-files)
+               total (reduce + 0 lines)]
+           (println (str "📊 Total lines: " total))
+           (println (str "📁 Files: " (count all-files))))}
+
+  ;; =============================================================================
+  ;; MCP Inspector (for testing MCP servers)
+  ;; =============================================================================
+
+  inspector
+  {:doc "Test MCP server with MCP Inspector (requires npx)"
+   :task (let [args *command-line-args*]
+           (header "🔬 MCP Inspector")
+           (if (empty? args)
+             (do
+               (info "Usage: jolt inspector <command>")
+               (println "")
+               (println "Examples:")
+               (println "  jolt inspector clojure -M -m example.my-server")
+               (println "  jolt inspector node path/to/server.js"))
+             (apply p/shell "npx" "@modelcontextprotocol/inspector" args)))}
+
+  ;; =============================================================================
+  ;; Cheat-sheet
+  ;; =============================================================================
+
+  info
+  {:doc "Grouped cheat-sheet of all tasks (categorised; easier to scan than the flat `jolt tasks`)."
+   :task (let [tasks   (:tasks (clojure.edn/read-string (slurp "deps.edn")))
+               brief   (fn [t]
+                         (let [d (str/trim (str (:doc (get tasks (symbol t)))))
+                               d (first (str/split-lines d))]
+                           (if (> (count d) 80) (str (subs d 0 79) "…") d)))
+               line    (fn [t]
+                         (println (str "  " (color cyan (format "%-26s" (str "jolt " t))) (brief t))))
+               groups  [["Development"          ["dev" "nrepl" "repl"]]
+                        ["Example servers"      ["example:server:stdio" "example:server:sse" "example:server:streamable-http" "example:server:streamable-http:2026" "example:client:stdio"]]
+                        ["Testing"              ["test" "test:watch" "test:focus" "test:cljs"]]
+                        ["Code quality"         ["check" "check:full" "ci" "lint" "lint:all"]]
+                        ["LSP (clojure-lsp)"    ["lsp:format" "lsp:format-check" "lsp:clean-ns" "lsp:clean-ns-check" "lsp:diagnostics" "lsp:check" "lsp:fix"]]
+                        ["Git hooks"            ["hooks:install" "hooks:install:full" "hooks:uninstall"]]
+                        ["Build & deploy"       ["clean" "jar" "deploy"]]
+                        ["Dependencies"         ["deps" "deps:tree" "outdated" "outdated:upgrade"]]
+                        ["Utilities"            ["loc" "loc:all" "inspector"]]
+                        ["Help & misc"          ["info"]]]
+               grouped (into #{} (mapcat second groups))
+               other   (->> (keys tasks) (filter symbol?) (map str) (remove grouped) sort)]
+           (doseq [[title names] groups]
+             (header title)
+             (doseq [t names :when (contains? tasks (symbol t))] (line t)))
+           (when (seq other)
+             (header "Other (ungrouped)")
+             (doseq [t other] (line t)))
+           (println)
+           (println "  Run any with `jolt <task>` · full flat list: `jolt tasks`"))}}}

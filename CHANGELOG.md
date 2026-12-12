@@ -1,14 +1,27 @@
 # Changelog
-All notable changes to this project will be documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and from 0.2.0 on this project adheres to
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Earlier releases
+were tagged after the MCP spec revision they added, as in `v2026-07-28`, and
+their headings below keep those names. A section for a new release is headed
+`## [X.Y.Z] - YYYY-MM-DD`, without the `v`, because the release workflow looks
+it up by that heading. README.md's "Releasing" section has the steps.
 
 Versions prior to v0.1.0 are considered experimental, their API may change.
 
 ## [Unreleased]
 
+### Added
+- A test workflow, `.github/workflows/tests.yml`, runs `jolt ci` on every branch push and pull request.
+- Pushing a `vX.Y.Z` tag runs `.github/workflows/release.yml`. It runs the same checks against the tagged commit, refuses a tag that isn't on main, and publishes a GitHub release whose notes are this file's section for that version.
+
 ### Changed
 - `client/send-first-handshake-message` returns a promise instead of nil. It resolves once `:on-initialized` has run and rejects when initialize fails, so a transport error such as an HTTP 401 reaches the caller instead of showing up as a timeout.
+- The project's tasks moved from `bb.edn` to `:tasks` in `deps.edn`, and jolt runs them: `jolt ci`, `jolt test`, `jolt check`, `jolt info`. `bb.edn` is gone. Babashka is still a supported runtime for the library, and `jolt bb:smoke` still checks it, so it's only needed for that one step. `jolt ci` skips the step with a warning when `bb` is missing or older than 1.13.220.
+- The `help` task is gone. jolt always runs its own `help`, so the task couldn't be reached, and `jolt info` already lists every task by group.
 
 ## [v2026-07-28] - 2026-09-01
 

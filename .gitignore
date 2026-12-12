@@ -27,3 +27,5 @@ example/*/.clj-kondo
 mcp-toolkit.jar
 target/
 _site/
+# jolt's per-project cache (resolved classpaths), like .cpcache for the Clojure CLI.
+.jolt/

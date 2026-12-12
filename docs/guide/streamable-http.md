@@ -14,7 +14,7 @@ Like everything else in `mcp-toolkit`, the transport is just an adapter over the
 ## Run the example
 
 ```sh
-bb example:server:streamable-http        # from the repo root
+jolt example:server:streamable-http        # from the repo root
 # or, from the example directory:
 cd example/clj-server-streamable-http && clojure -X:mcp-server   # 127.0.0.1:7926
 ```
@@ -66,7 +66,7 @@ What changes, from the transport's point of view:
 
 Host, Origin and Content-Type validation, and the JSON encoding, carry over unchanged: the 2026 transport reuses them from the transport above rather than duplicating them.
 
-Run it with `bb example:server:streamable-http:2026`; the example's [README](https://github.com/b12n-oss/mcp-tkx/blob/main/example/clj-server-streamable-http/README.md) has a full curl walkthrough, including a working `subscriptions/listen` round trip. The protocol-level detail behind all of this, discovery, capabilities, Multi Round-Trip Requests, and the subscription filter shape, lives in [2026-07-28: the stateless revision](2026-07-28-stateless.md). This page covers the transport; that one covers the protocol.
+Run it with `jolt example:server:streamable-http:2026`; the example's [README](https://github.com/b12n-oss/mcp-tkx/blob/main/example/clj-server-streamable-http/README.md) has a full curl walkthrough, including a working `subscriptions/listen` round trip. The protocol-level detail behind all of this, discovery, capabilities, Multi Round-Trip Requests, and the subscription filter shape, lives in [2026-07-28: the stateless revision](2026-07-28-stateless.md). This page covers the transport; that one covers the protocol.
 
 ## Security
 

@@ -10,7 +10,7 @@
    link out of it, to docs/reference or to a source file, has nothing to
    resolve against no matter how correct it is in the repo.
 
-   Run it with `bb docs:links`. Exits non-zero when either check fails."
+   Run it with `jolt docs:links`. Exits non-zero when either check fails."
   (:require
    [babashka.fs :as fs]
    [clojure.string :as str]))

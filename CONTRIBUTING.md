@@ -7,12 +7,13 @@ before the checklist; they are the part you cannot guess.
 
 ## The gate
 
-There is no CI running the suite. `bb ci` on your own machine is the gate,
-and it does the whole thing: clean, compile, lint, test, and a real
-Babashka round trip.
+`jolt ci` is the gate, and it does the whole thing: clean, compile, lint,
+test, and a real Babashka round trip. GitHub Actions runs it on every push
+and pull request through `.github/workflows/tests.yml`, but run it on your
+own machine before you open a PR so CI isn't where you find out.
 
 ```sh
-bb ci
+jolt ci
 ```
 
 **The suite must stay at 236 tests and 0 failures.** If the test count
@@ -24,11 +25,11 @@ a change.
 Faster loops while you work:
 
 ```sh
-bb test        # the full suite, Clojure and ClojureScript
-bb check       # compile and lint only
-bb bb:smoke    # a real MCP round trip on Babashka
-bb docs:links  # every markdown link, for a repo reader and a site reader
-bb docs:blocks # every fenced Clojure block actually parses
+jolt test        # the full suite, Clojure and ClojureScript
+jolt check       # compile and lint only
+jolt bb:smoke    # a real MCP round trip on Babashka
+jolt docs:links  # every markdown link, for a repo reader and a site reader
+jolt docs:blocks # every fenced Clojure block actually parses
 ```
 
 ## Traps
@@ -50,7 +51,7 @@ the JVM and fails on Node. This has caught us four separate times. Await
 the promise.
 
 **If the ClojureScript test count wanders, the build is stale.** Run
-`bb clean`. `.cljs_node_repl` holds kaocha-cljs's compiled output, and a
+`jolt clean`. `.cljs_node_repl` holds kaocha-cljs's compiled output, and a
 stale one silently runs old code. It has produced counts anywhere from 116
 to 228 while nothing was wrong with the tree.
 
@@ -77,12 +78,12 @@ them would break every consumer.
 
 ## Babashka
 
-`bb bb:smoke` drives a real `tools/list` and `tools/call` through a server
+`jolt bb:smoke` drives a real `tools/list` and `tools/call` through a server
 session. Loading proves nothing here, because both of the problems it
 guards against sit behind a require that succeeds.
 
 It needs Babashka 1.13.220 or newer and refuses to run on anything older
-with a message saying so. That refusal exits 2 rather than 1, so `bb ci`
+with a message saying so. That refusal exits 2 rather than 1, so `jolt ci`
 treats it as "could not run here" and carries on. A genuine failure exits
 1 and stops the gate.
 
@@ -92,17 +93,17 @@ The guide lives in `docs/guide/` and renders through
 [docs-engine](https://github.com/jlt-commons/docs-engine).
 
 ```sh
-bb site:serve   # build and serve locally
+jolt site:serve   # build and serve locally
 ```
 
-Two checks run over the docs, and both are part of `bb ci`'s siblings
+Two checks run over the docs, and both are part of `jolt ci`'s siblings
 rather than optional:
 
-- `bb docs:links` resolves every link twice, once for someone reading the
+- `jolt docs:links` resolves every link twice, once for someone reading the
   files on GitHub and once for someone reading the built site, because a
   link can satisfy one and fail the other. It also checks that `#anchor`
   fragments name a heading that exists.
-- `bb docs:blocks` reads every fenced Clojure block with a strict
+- `jolt docs:blocks` reads every fenced Clojure block with a strict
   top-level `read` loop. A block a reader might copy has to parse. Mark a
   deliberate fragment with ` ```clojure fragment `.
 
@@ -115,7 +116,7 @@ commit messages and code comments alike.
 - Branch off `main`.
 - Keep the change and its tests in the same commit where that is natural.
 - Explain **why** in the commit message. The diff already shows what.
-- Run `bb ci` before you open it, and say in the description that you did.
+- Run `jolt ci` before you open it, and say in the description that you did.
 - Stage files by explicit path. Please do not `git add -A`.
 
 A regression fix should come with a test that fails without the fix. Every
