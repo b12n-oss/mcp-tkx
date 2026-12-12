@@ -15,7 +15,7 @@
    ```clojure fragment, so skipping is a decision someone wrote down rather
    than a silent pass.
 
-   Run it with `bb docs:blocks`."
+   Run it with `jolt docs:blocks`."
   (:require
    [babashka.fs :as fs]
    [clojure.string :as str]))

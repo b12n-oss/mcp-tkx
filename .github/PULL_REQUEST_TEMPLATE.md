@@ -4,12 +4,12 @@
 
 ## Checks
 
-- [ ] `bb ci` passes locally. There is no CI, so this is the gate.
+- [ ] `jolt ci` passes locally. CI runs it too, but don't make CI the first place it runs.
 - [ ] The suite is still at **236 tests, 0 failures**, or the count moved
       and I say below why.
 - [ ] A regression fix has a test that fails without the fix, and I
       checked it fails by reverting the fix rather than assuming.
-- [ ] `bb docs:links` and `bb docs:blocks` pass, if I touched docs.
+- [ ] `jolt docs:links` and `jolt docs:blocks` pass, if I touched docs.
 - [ ] No em-dashes in prose, per the house style in `CONTRIBUTING.md`.
 
 ## Anything you had to work around

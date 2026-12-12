@@ -1,9 +1,11 @@
 name: tests
 
-# Runs `bb ci`, the same gate a maintainer runs locally: clean, compile,
+# Runs `jolt ci`, the same gate a maintainer runs locally: clean, compile,
 # clj-kondo, the kaocha suite on the JVM and on Node, then the Babashka round
-# trip. Dockerfile.verify installs the same tools for the clean-room check, and
-# its comments say why each one is there.
+# trip. The tasks live in deps.edn and jolt runs them; Babashka is still
+# installed because the library supports it as a runtime and the last step
+# tests that. Dockerfile.verify installs the same tools for the clean-room
+# check, and its comments say why each one is there.
 #
 # Node 20, not newer, on purpose. From Node 22 there is a built-in WebSocket and
 # kaocha-cljs never loads the `ws` package, so a missing `npm install` only
@@ -18,6 +20,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # Pinned, so a new jolt can't turn this red without someone choosing it.
+  JOLT_VERSION: v0.8.34
 
 jobs:
   test:
@@ -36,19 +42,28 @@ jobs:
           node-version: "20"
 
       # bb:smoke needs Babashka 1.13.220 or newer, so take the latest. On an
-      # older one it exits 2 and bb ci only warns.
+      # older one it exits 2 and jolt ci only warns.
       - uses: DeLaGuardo/setup-clojure@13.7.0
         with:
           cli: latest
           bb: latest
           clj-kondo: latest
 
-      # bb.edn calls `clj`, and the clj wrapper exits 1 with "Please install
-      # rlwrap" when rlwrap is missing, before running anything. The runner
+      # rlwrap: the tasks call `clj`, and the clj wrapper exits 1 with "Please
+      # install rlwrap" when it's missing, before running anything. The runner
       # doesn't ship it; the clojure Docker image does, so docker:verify never
-      # saw this.
-      - name: Install rlwrap for the clj wrapper
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rlwrap
+      # saw this. The other three are jolt's runtime libraries.
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends rlwrap liblz4-1 zlib1g libtinfo6
+
+      - name: Install jolt
+        run: |
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/jolt-lang/jolt/main/install \
+            | bash -s -- --dir "$HOME/.jolt" --version "$JOLT_VERSION"
+          echo "$HOME/.jolt" >> "$GITHUB_PATH"
 
       - name: Cache Maven and git deps
         uses: actions/cache@v6
@@ -56,11 +71,11 @@ jobs:
           path: |
             ~/.m2/repository
             ~/.gitlibs
-          key: deps-${{ runner.os }}-${{ hashFiles('deps.edn', 'bb.edn') }}
+          key: deps-${{ runner.os }}-${{ hashFiles('deps.edn') }}
           restore-keys: deps-${{ runner.os }}-
 
       - name: Install the ws package for the ClojureScript suite
         run: npm ci --no-audit --no-fund
 
-      - name: bb ci
-        run: bb ci
+      - name: jolt ci
+        run: jolt ci

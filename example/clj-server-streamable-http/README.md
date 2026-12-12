@@ -17,11 +17,11 @@ HTTP+SSE transport).
 ## Run
 
 ```sh
-bb example:server:streamable-http          # 2025-03-26+, from the repo root
+jolt example:server:streamable-http          # 2025-03-26+, from the repo root
 # or, from this directory:
 clojure -X:mcp-server                      # defaults to 127.0.0.1:7926
 
-bb example:server:streamable-http:2026     # 2026-07-28, from the repo root
+jolt example:server:streamable-http:2026     # 2026-07-28, from the repo root
 # or, from this directory:
 clojure -M -m example.my-server-2026       # binds 127.0.0.1:7927
 ```

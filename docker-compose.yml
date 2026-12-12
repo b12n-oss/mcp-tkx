@@ -11,7 +11,7 @@ services:
     ports:
       - "7925:7925"
 
-  # Clean-room gate. Runs the project's own `bb ci` over a COPY of the tree
+  # Clean-room gate. Runs the project's own `jolt ci` over a COPY of the tree
   # that obeys .dockerignore, so the container sees what a fresh clone sees
   # and none of the maintainer's caches or untracked files.
   #
@@ -27,7 +27,7 @@ services:
       dockerfile: Dockerfile.verify
     volumes:
       - ${HOME}/.m2:/root/.m2:ro
-    command: ["bb", "ci"]
+    command: ["jolt", "ci"]
 
   # The 2026-07-28 stateless server, for driving from outside the container.
   # Separate from mcp-server above because it speaks a different protocol era

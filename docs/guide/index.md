@@ -93,28 +93,29 @@ If you're picking patterns:
 
 ## Build & dev
 
-See `bb tasks` for the full list. The 30-second version:
+See `jolt tasks` for the full list. The 30-second version:
 
 ```sh
-bb test                      # run all tests via kaocha
-bb dev                       # nREPL on :7777 with CIDER middleware
-bb example:server:stdio      # run example STDIO server
-bb example:server:sse        # run example SSE server (clj-server-sse)
-bb example:server:streamable-http  # run example Streamable HTTP server (2025-03-26+)
-bb example:server:streamable-http:2026  # run example Streamable HTTP server (2026-07-28, stateless)
-bb example:client:stdio      # run example STDIO client
-bb info                      # grouped, categorised cheat-sheet of all tasks
-bb tasks                     # list every task with its docstring
+jolt test                      # run all tests via kaocha
+jolt dev                       # nREPL on :7777 with CIDER middleware
+jolt example:server:stdio      # run example STDIO server
+jolt example:server:sse        # run example SSE server (clj-server-sse)
+jolt example:server:streamable-http  # run example Streamable HTTP server (2025-03-26+)
+jolt example:server:streamable-http:2026  # run example Streamable HTTP server (2026-07-28, stateless)
+jolt example:client:stdio      # run example STDIO client
+jolt info                      # grouped, categorised cheat-sheet of all tasks
+jolt tasks                     # list every task with its docstring
 ```
 
 ### Babashka
 
-The library runs on Babashka, and `bb bb:smoke` proves it by driving a real
+The library runs on Babashka, and `jolt bb:smoke` proves it by driving a real
 `tools/list` and `tools/call` through a server session rather than just
 requiring the namespaces. Loading is the easy half, and both problems below
-sit behind a successful require. `bb ci` runs it as step 5, so it cannot rot
-quietly. On a Babashka too old to run it, the gate warns and carries on
-rather than failing, since this project's `:min-bb-version` is 1.3.0.
+sit behind a successful require. `jolt ci` runs it as step 5, so it cannot rot
+quietly. When Babashka is missing or too old to run it, the gate warns and
+carries on rather than failing, since jolt runs the tasks and Babashka is
+only needed for this one check.
 
 Two things are needed, and neither alone is enough. Babashka 1.13.220 or
 newer, because earlier versions have no

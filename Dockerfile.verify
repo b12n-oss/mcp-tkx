@@ -4,7 +4,7 @@
 # maintainer's state. A working tree accumulates caches, generated configs and
 # untracked files, and any of them can make a broken build look green. One
 # already did: .clj-kondo was ignored wholesale, so a fresh clone had none of
-# the linter configs libraries export and `bb check` failed with five bogus
+# the linter configs libraries export and `bb check` (now `jolt check`) failed with five bogus
 # "Unresolved symbol" errors. Every existing checkout had a warm cache and
 # could not see it.
 #
@@ -18,15 +18,24 @@ FROM clojure:temurin-21-tools-deps
 # verify half of what the project claims to cover.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates gnupg unzip \
+       liblz4-1 zlib1g libtinfo6 \
     && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
 
-# Babashka runs every task in bb.edn, including the gate itself.
+# jolt runs every task in deps.edn, including the gate itself. Pinned to the
+# version .github/workflows/tests.yml uses; liblz4-1, zlib1g and libtinfo6
+# above are its runtime libraries.
+ARG JOLT_VERSION=v0.8.34
+RUN curl -fsSL https://raw.githubusercontent.com/jolt-lang/jolt/main/install \
+    | bash -s -- --dir /usr/local/bin --version "$JOLT_VERSION"
+
+# Babashka is a runtime the library supports, and the gate's last step,
+# `jolt bb:smoke`, runs a real round trip on it.
 RUN curl -fsSL https://raw.githubusercontent.com/babashka/babashka/master/install \
     | bash -s -- --dir /usr/local/bin
 
-# clj-kondo, because `bb ci` shells out to it by name. That it is a hard
+# clj-kondo, because `jolt ci` shells out to it by name. That it is a hard
 # prerequisite of the gate was not written down anywhere until this image went
 # looking for it and the run died with
 # "Cannot run program clj-kondo: No such file or directory".
@@ -61,4 +70,4 @@ RUN npm install --no-audit --no-fund
 # No CMD that hides the result. The compose service names the command, so a
 # failure is a non-zero exit from the thing you asked for rather than from a
 # wrapper.
-CMD ["bb", "ci"]
+CMD ["jolt", "ci"]

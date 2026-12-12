@@ -413,7 +413,7 @@ For a worked HTTP transport, `example/clj-server-streamable-http` ships two.
 resumability. `streamable-http-2026` is the stateless one: POST only, no
 session id, no GET endpoint, and one held-open SSE response per
 `subscriptions/listen`. Run it with
-`bb example:server:streamable-http:2026`.
+`jolt example:server:streamable-http:2026`.
 
 ## Talking to the other era
 

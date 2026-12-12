@@ -30,3 +30,5 @@ _site/
 .superpowers
 .review
 .review2
+# jolt's per-project cache (resolved classpaths), like .cpcache for the Clojure CLI.
+.jolt/

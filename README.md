@@ -178,7 +178,7 @@ lines up with the spec's own experimental status for this capability.
 |---|---|
 | Clojure (JVM) | Supported |
 | ClojureScript (Node, shadow-cljs) | Supported |
-| Babashka | Supported, and `bb bb:smoke` drives a real `tools/list` and `tools/call` there to prove it. Needs Babashka 1.13.220 or newer plus promesa 12, which the `:babashka` alias supplies because the project pin stays on promesa 11 for ClojureScript's sake. [Detail](docs/guide/index.md#babashka). |
+| Babashka | Supported, and `jolt bb:smoke` drives a real `tools/list` and `tools/call` there to prove it. Needs Babashka 1.13.220 or newer plus promesa 12, which the `:babashka` alias supplies because the project pin stays on promesa 11 for ClojureScript's sake. [Detail](docs/guide/index.md#babashka). |
 
 ### Content block types
 
@@ -206,11 +206,11 @@ per protocol era, so the table below has five rows.
 
 | Example | Transport | Run it |
 |---|---|---|
-| [`cljc-server-stdio`](example/cljc-server-stdio) | STDIO server | `bb example:server:stdio` |
-| [`cljc-client-stdio`](example/cljc-client-stdio) | STDIO client | `bb example:client:stdio` |
-| [`clj-server-sse`](example/clj-server-sse) | HTTP+SSE, `2024-11-05`, deprecated | `bb example:server:sse` |
-| [`clj-server-streamable-http`](example/clj-server-streamable-http) | Streamable HTTP, `2025-03-26`+ | `bb example:server:streamable-http` |
-| [`clj-server-streamable-http`](example/clj-server-streamable-http) | Streamable HTTP, `2026-07-28`, stateless | `bb example:server:streamable-http:2026` |
+| [`cljc-server-stdio`](example/cljc-server-stdio) | STDIO server | `jolt example:server:stdio` |
+| [`cljc-client-stdio`](example/cljc-client-stdio) | STDIO client | `jolt example:client:stdio` |
+| [`clj-server-sse`](example/clj-server-sse) | HTTP+SSE, `2024-11-05`, deprecated | `jolt example:server:sse` |
+| [`clj-server-streamable-http`](example/clj-server-streamable-http) | Streamable HTTP, `2025-03-26`+ | `jolt example:server:streamable-http` |
+| [`clj-server-streamable-http`](example/clj-server-streamable-http) | Streamable HTTP, `2026-07-28`, stateless | `jolt example:server:streamable-http:2026` |
 
 ## Documentation
 
@@ -251,24 +251,24 @@ work.
 ## Build and test
 
 ```sh
-bb test      # full suite, Clojure and ClojureScript, via kaocha
-bb check     # compile and lint, run this before committing
-bb coverage  # test coverage report, JVM only, see below
-bb site:serve # build and preview the documentation site locally
-bb info      # categorised cheat-sheet of every task
+jolt test      # full suite, Clojure and ClojureScript, via kaocha
+jolt check     # compile and lint, run this before committing
+jolt coverage  # test coverage report, JVM only, see below
+jolt site:serve # build and preview the documentation site locally
+jolt info      # categorised cheat-sheet of every task
 ```
 
-`bb check` and `bb ci` shell out to `clj-kondo`, and the ClojureScript
-half of `bb test` needs the `ws` package `package.json` declares, so run
+`jolt check` and `jolt ci` shell out to `clj-kondo`, and the ClojureScript
+half of `jolt test` needs the `ws` package `package.json` declares, so run
 `npm install` once at the repo root. That second one only bites on Node
 20 and older: Node 22 has a built-in WebSocket and never reaches for it,
 which is exactly why it is easy to ship broken.
 
 ```sh
-bb docker:verify   # run the whole gate in a clean container
+jolt docker:verify   # run the whole gate in a clean container
 ```
 
-`bb docker:verify` builds from a copy that obeys `.dockerignore`, which
+`jolt docker:verify` builds from a copy that obeys `.dockerignore`, which
 mirrors `.gitignore`, so the container sees what a fresh clone sees and
 none of your own caches or untracked files. It is the answer to "works
 on my machine", and it has already earned its keep: `.clj-kondo` was
@@ -276,7 +276,7 @@ ignored wholesale, so a clone had none of the linter configs libraries
 export and `bb check` failed on code that was fine. Every existing
 checkout had a warm cache and could not see it.
 
-`bb coverage` runs [cloverage](https://github.com/cloverage/cloverage)
+`jolt coverage` runs [cloverage](https://github.com/cloverage/cloverage)
 and writes an HTML report to `target/coverage/index.html`. It measures
 only the JVM run, because cloverage does not support ClojureScript. That
 covers the whole library anyway: `src/` contains no reader conditionals,
@@ -284,7 +284,7 @@ so every line the ClojureScript build compiles is exercised on the JVM
 too. Nothing fails on a coverage number; it is a report to read, not a
 gate.
 
-`.github/workflows/tests.yml` runs `bb ci` on every branch push and pull
+`.github/workflows/tests.yml` runs `jolt ci` on every branch push and pull
 request, on Node 20 so a missing `npm install` still shows up.
 
 ## Releasing
@@ -382,7 +382,7 @@ without either side needing to agree.
 ## Contributing
 
 Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md)
-covers the gate (`bb ci`, and the suite staying at 236 tests), the traps
+covers the gate (`jolt ci`, and the suite staying at 238 tests), the traps
 that have actually cost someone a session, and where this project's line
 on AI-assisted contributions differs from upstream's.
 
