@@ -1,0 +1,59 @@
+name: tests
+
+# Runs `bb ci`, the same gate a maintainer runs locally: clean, compile,
+# clj-kondo, the kaocha suite on the JVM and on Node, then the Babashka round
+# trip. Dockerfile.verify installs the same tools for the clean-room check, and
+# its comments say why each one is there.
+#
+# Node 20, not newer, on purpose. From Node 22 there is a built-in WebSocket and
+# kaocha-cljs never loads the `ws` package, so a missing `npm install` only
+# shows up on 20. Testing there keeps that step honest.
+
+on:
+  # Branch pushes only: a version tag runs these checks through release.yml.
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "20"
+
+      # bb:smoke needs Babashka 1.13.220 or newer, so take the latest. On an
+      # older one it exits 2 and bb ci only warns.
+      - uses: DeLaGuardo/setup-clojure@13.7.0
+        with:
+          cli: latest
+          bb: latest
+          clj-kondo: latest
+
+      - name: Cache Maven and git deps
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.m2/repository
+            ~/.gitlibs
+          key: deps-${{ runner.os }}-${{ hashFiles('deps.edn', 'bb.edn') }}
+          restore-keys: deps-${{ runner.os }}-
+
+      - name: Install the ws package for the ClojureScript suite
+        run: npm ci --no-audit --no-fund
+
+      - name: bb ci
+        run: bb ci

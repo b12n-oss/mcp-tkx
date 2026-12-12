@@ -284,6 +284,32 @@ so every line the ClojureScript build compiles is exercised on the JVM
 too. Nothing fails on a coverage number; it is a report to read, not a
 gate.
 
+`.github/workflows/tests.yml` runs `bb ci` on every branch push and pull
+request, on Node 20 so a missing `npm install` still shows up.
+
+## Releasing
+
+`CHANGELOG.md` lists changes under `## [Unreleased]` as they merge. To cut a
+release:
+
+1. In a PR, move those entries under a new `## [X.Y.Z] - YYYY-MM-DD` heading,
+   leave `## [Unreleased]` empty above it, and merge.
+2. Tag the merge commit on main and push the tag:
+   `git tag -a vX.Y.Z -m vX.Y.Z <sha> && git push origin vX.Y.Z`.
+3. Once the release is out, point the Install snippet above at the new tag
+   and its sha. The sha only exists after the merge, so this is a follow-up
+   commit.
+
+The tag runs `.github/workflows/release.yml`: the checks run against the
+tagged commit, the tag is checked to be on main, and a GitHub release is
+published with that version's changelog section as its notes. A tag with no
+section gets GitHub's generated notes instead, and a tag that already has a
+release made by hand keeps it. A tag that fails makes no release. Fix forward
+and tag the next version.
+
+Versions follow semver from 0.2.0. The one earlier tag, `v2026-07-28`, was
+named after the MCP spec revision it added and doesn't trigger the workflow.
+
 ## Other MCP projects in Clojure
 
 The ecosystem moved quickly, and there are now several libraries to

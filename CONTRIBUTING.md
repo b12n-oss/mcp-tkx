@@ -7,9 +7,10 @@ before the checklist; they are the part you cannot guess.
 
 ## The gate
 
-There is no CI running the suite. `bb ci` on your own machine is the gate,
-and it does the whole thing: clean, compile, lint, test, and a real
-Babashka round trip.
+`bb ci` is the gate, and it does the whole thing: clean, compile, lint,
+test, and a real Babashka round trip. GitHub Actions runs it on every push
+and pull request through `.github/workflows/tests.yml`, but run it on your
+own machine before you open a PR so CI isn't where you find out.
 
 ```sh
 bb ci
