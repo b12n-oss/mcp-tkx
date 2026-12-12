@@ -43,6 +43,13 @@ jobs:
           bb: latest
           clj-kondo: latest
 
+      # bb.edn calls `clj`, and the clj wrapper exits 1 with "Please install
+      # rlwrap" when rlwrap is missing, before running anything. The runner
+      # doesn't ship it; the clojure Docker image does, so docker:verify never
+      # saw this.
+      - name: Install rlwrap for the clj wrapper
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rlwrap
+
       - name: Cache Maven and git deps
         uses: actions/cache@v6
         with:
