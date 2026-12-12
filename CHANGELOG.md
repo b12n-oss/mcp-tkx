@@ -3,7 +3,7 @@
 All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
-and from 0.2.0 on this project adheres to
+and from 1.0.0 on this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Earlier releases
 were tagged after the MCP spec revision they added, as in `v2026-07-28`, and
 their headings below keep those names. A section for a new release is headed
@@ -13,6 +13,13 @@ it up by that heading. README.md's "Releasing" section has the steps.
 Versions prior to v0.1.0 are considered experimental, their API may change.
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-12
+
+The first release numbered with semver. It has everything in `v2026-07-28`,
+which serves the four handshake revisions from `2024-11-05` to `2025-11-25`
+and the stateless `2026-07-28`, plus the changes below. The only change to the
+library's own behaviour is the handshake promise.
 
 ### Added
 - A test workflow, `.github/workflows/tests.yml`, runs `jolt ci` on every branch push and pull request.

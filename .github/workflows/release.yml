@@ -1,6 +1,6 @@
 name: release
 
-# Publishes a GitHub release when a version tag (v0.2.0) is pushed. This is a
+# Publishes a GitHub release when a version tag (v1.0.0) is pushed. This is a
 # source library used as a deps.edn git dependency, so there is nothing to
 # build or upload, and nothing goes to Clojars. The checks run against the
 # tagged commit first, then the tag is checked to be on main, and only then is

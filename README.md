@@ -307,7 +307,7 @@ section gets GitHub's generated notes instead, and a tag that already has a
 release made by hand keeps it. A tag that fails makes no release. Fix forward
 and tag the next version.
 
-Versions follow semver from 0.2.0. The one earlier tag, `v2026-07-28`, was
+Versions follow semver from 1.0.0. The one earlier tag, `v2026-07-28`, was
 named after the MCP spec revision it added and doesn't trigger the workflow.
 
 ## Other MCP projects in Clojure

@@ -82,7 +82,7 @@
    :exec-args    {:sync-pom    true
                   :group-id    "io.github.b12n-oss"
                   :artifact-id "mcp-tkx"
-                  :version     "2026-07-28"
+                  :version     "1.0.0"
                   :jar         "mcp-tkx.jar"}}
 
   :deploy
