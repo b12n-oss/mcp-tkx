@@ -40,8 +40,7 @@ All internal Clojure code uses **kebab-case** keys (`:max-tokens`, `:input-schem
 ```clojure
 ;; deps.edn
 {:deps {io.github.b12n-oss/mcp-tkx
-        {:git/url "git@github.com:b12n-oss/mcp-tkx.git"
-         :git/sha "666ed1f5af0f27bb75017ec97d429b445ada814f"}}}
+        {:git/tag "v1.0.0" :git/sha "a34b59c"}}}
 ```
 
 ### Protocol Version

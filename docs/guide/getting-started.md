@@ -22,19 +22,18 @@
 
 ## Install
 
-### Via `deps.edn` (git SHA)
+### Via `deps.edn` (git tag)
 
 ```clojure
 {:deps {io.github.b12n-oss/mcp-tkx
-        {:git/url "git@github.com:b12n-oss/mcp-tkx.git"
-         :git/sha "666ed1f5af0f27bb75017ec97d429b445ada814f"}}}
+        {:git/tag "v1.0.0" :git/sha "a34b59c"}}}
 ```
 
-The explicit `:git/url` is deliberate. While this repo is private the
-shorthand form resolves to an unauthenticated `https://` URL and fails
-even for someone who has access over SSH. The coordinate itself does
-match the repo, so once the repo is public the shorthand works and the
-`:git/url` line becomes optional.
+Pin a tag together with its sha. tools.deps checks that the two agree, so a
+typo fails loudly instead of quietly resolving something else. The repo is
+public, so the shorthand coordinate resolves without a `:git/url`. The
+[releases page](https://github.com/b12n-oss/mcp-tkx/releases) lists every
+tag, and `CHANGELOG.md` says what each one changed.
 
 There is no Clojars release, so there is no `:mvn/version` form.
 
