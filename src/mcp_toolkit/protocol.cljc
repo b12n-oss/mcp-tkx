@@ -175,3 +175,173 @@
     (if (opaque-wire-key? s)
       s
       (csk/->camelCaseString k))))
+
+;; ---------------------------------------------------------------------------
+;; JSON Schema keys
+;;
+;; A JSON Schema mixes two kinds of key. The keywords (`maxLength`, `items`)
+;; belong to the protocol and convert like any other field. The names inside
+;; `properties` and friends belong to the schema's author, and a tool called
+;; `user_id` must still say `user_id` on the wire. These walks tell the two
+;; apart by position.
+;; ---------------------------------------------------------------------------
+
+(defn- verbatim->wire
+  "Walks user data on its way out: every map key becomes its full name as a
+   string, nothing is case-converted. Vectors and other sequentials map
+   element-wise, scalars pass through."
+  [x]
+  (cond
+    (map? x)        (persistent!
+                     (reduce-kv (fn [m k v] (assoc! m (key->string k) (verbatim->wire v)))
+                                (transient {})
+                                x))
+    (sequential? x) (mapv verbatim->wire x)
+    :else           x))
+
+(defn- wire->verbatim
+  "Walks user data on its way in: every string map key becomes a keyword with
+   the same spelling, nothing is case-converted. Vectors map element-wise."
+  [x]
+  (cond
+    (map? x)        (persistent!
+                     (reduce-kv (fn [m k v] (assoc! m (keyword (key->string k)) (wire->verbatim v)))
+                                (transient {})
+                                x))
+    (sequential? x) (mapv wire->verbatim x)
+    :else           x))
+
+(def ^:private schema-name-maps
+  #{"properties" "patternProperties" "$defs" "definitions" "dependentSchemas"})
+
+(def ^:private schema-subschemas
+  #{"items" "prefixItems" "additionalProperties" "unevaluatedProperties"
+    "unevaluatedItems" "contains" "propertyNames" "not" "if" "then" "else"
+    "anyOf" "oneOf" "allOf"})
+
+(def ^:private schema-data-keywords
+  #{"enum" "const" "default" "examples"})
+
+(defn- schema-passthrough-key?
+  "True for `$`-prefixed and `x-`-prefixed keys, which keep their spelling."
+  [s]
+  (or (str/starts-with? s "$") (str/starts-with? s "x-")))
+
+(defn- schema-key-kind
+  "Classifies a schema keyword by its wire spelling. Returns the keyword's
+   kind (:name-map, :dependent-required, :required, :subschema, :data or
+   :other) and the wire string itself."
+  [k]
+  (let [full (key->string k)
+        wire (cond
+               (schema-passthrough-key? full) full
+               (keyword? k)                   (encode-key k)
+               :else                          full)]
+    [(cond
+       (schema-name-maps wire)      :name-map
+       (= "dependentRequired" wire) :dependent-required
+       (= "required" wire)          :required
+       (schema-subschemas wire)     :subschema
+       (schema-data-keywords wire)  :data
+       :else                        :other)
+     wire]))
+
+(defn- name-map-out
+  [f m]
+  (if (map? m)
+    (persistent!
+     (reduce-kv (fn [acc k v] (assoc! acc (key->string k) (f v)))
+                (transient {})
+                m))
+    m))
+
+(defn- name-map-in
+  [f m]
+  (if (map? m)
+    (persistent!
+     (reduce-kv (fn [acc k v] (assoc! acc (keyword (key->string k)) (f v)))
+                (transient {})
+                m))
+    m))
+
+(defn ^:no-doc encode-schema
+  "Converts a JSON Schema from its library form to its wire form.
+
+   Schema keywords convert with `encode-key`, except `$`-prefixed and
+   `x-`-prefixed ones, which keep their spelling. Names the schema's author
+   chose (the keys of `properties`, `$defs` and the like, and the entries of
+   `required`) go out as their full names, unconverted. Subschemas are
+   walked the same way, element-wise when given as an array. The values of
+   `enum`, `const`, `default` and `examples` are user data and go out with
+   only their keys turned into strings.
+
+   Args:
+     schema - A schema, or any JSON value: maps, vectors, booleans, scalars
+
+   Returns:
+     The schema with string keys, safe to write as JSON with no key function."
+  [schema]
+  (cond
+    (map? schema)
+    (persistent!
+     (reduce-kv
+      (fn [acc k v]
+        (let [[kind wire] (schema-key-kind k)
+              out-key     (if (schema-passthrough-key? wire) wire (encode-key k))]
+          (assoc! acc out-key
+                  (case kind
+                    :name-map           (name-map-out encode-schema v)
+                    :dependent-required (name-map-out
+                                         (fn [names]
+                                           (if (sequential? names)
+                                             (mapv #(if (or (keyword? %) (string? %)) (key->string %) %) names)
+                                             names))
+                                         v)
+                    :required           (if (sequential? v)
+                                          (mapv #(if (keyword? %) (key->string %) %) v)
+                                          v)
+                    :subschema          (encode-schema v)
+                    (:data :other)      (verbatim->wire v)))))
+      (transient {})
+      schema))
+
+    (sequential? schema) (mapv encode-schema schema)
+    :else                schema))
+
+(defn ^:no-doc decode-schema
+  "Converts a JSON Schema from its wire form to its library form.
+
+   The mirror of `encode-schema`. Schema keywords convert with `decode-key`,
+   except `$`-prefixed and `x-`-prefixed ones, which become keywords with the
+   same spelling. Author names (keys of `properties` and the like) become
+   keywords with the same spelling, unconverted, and the entries of
+   `required` stay strings. The values of `enum`, `const`, `default` and
+   `examples` are user data and have their keys turned into keywords.
+
+   Args:
+     schema - A schema as parsed from JSON with string keys, or any JSON value
+
+   Returns:
+     The schema with keyword keys."
+  [schema]
+  (cond
+    (map? schema)
+    (persistent!
+     (reduce-kv
+      (fn [acc k v]
+        (let [[kind wire] (schema-key-kind k)
+              out-key     (if (schema-passthrough-key? wire)
+                            (keyword wire)
+                            (decode-key wire))]
+          (assoc! acc out-key
+                  (case kind
+                    :name-map           (name-map-in decode-schema v)
+                    :dependent-required (name-map-in identity v)
+                    :required           v
+                    :subschema          (decode-schema v)
+                    (:data :other)      (wire->verbatim v)))))
+      (transient {})
+      schema))
+
+    (sequential? schema) (mapv decode-schema schema)
+    :else                schema))
