@@ -82,8 +82,11 @@
    `name` alone is not enough: it drops the namespace of a namespaced keyword,
    which is exactly the data these functions exist to protect."
   [k]
-  (if (and (keyword? k) (some? (namespace k)))
-    (str (namespace k) "/" (name k))
+  (if (keyword? k)
+    ;; `str` renders ":a/b/c" the same on both platforms. ClojureScript's
+    ;; `(name (keyword "a/b/c"))` is "a", so `namespace` and `name` can't be
+    ;; trusted for a key that holds more than one slash.
+    (subs (str k) 1)
     (name k)))
 
 (defn opaque-wire-key?
@@ -345,3 +348,111 @@
 
     (sequential? schema) (mapv decode-schema schema)
     :else                schema))
+
+;; ---------------------------------------------------------------------------
+;; Whole messages
+;;
+;; A message is walked in protocol mode, where keys convert with `encode-key`
+;; and `decode-key`. A few fields hold user data or a JSON Schema, and the
+;; walk switches mode for their values. The rules apply at every level, by
+;; wire field name, whatever the method.
+;; ---------------------------------------------------------------------------
+
+(defn- sibling
+  "Looks `field` up in `m` under its wire string and its library keyword,
+   since the encoder sees keyword keys and the decoder sees strings."
+  [m field]
+  (let [v (get m field)]
+    (if (nil? v) (get m (keyword (csk/->kebab-case-string field))) v)))
+
+(defn- field-mode
+  "Picks the mode for the value of the field spelled `wire` inside `m`:
+   :verbatim, :schema, :strings (map keys stay strings, values continue in
+   protocol mode) or :protocol."
+  [wire m v]
+  (case wire
+    "arguments"         (if (map? v) :verbatim :protocol)
+    ("structuredContent" "experimental" "metadata") :verbatim
+    "content"           (if (some? (sibling m "action")) :verbatim :protocol)
+    "input"             (if (= "tool_use" (sibling m "type")) :verbatim :protocol)
+    ("inputSchema" "outputSchema" "requestedSchema") :schema
+    ("inputRequests" "inputResponses") :strings
+    :protocol))
+
+(defn- walk-message
+  "Protocol-mode walk shared by both directions. `wire-of` gives a key's wire
+   spelling, `convert-key` converts it, `verbatim` and `schema` handle the
+   other two modes."
+  [{:keys [wire-of convert-key verbatim schema] :as ops} x]
+  (cond
+    (map? x)
+    (persistent!
+     (reduce-kv
+      (fn [acc k v]
+        (let [mode (field-mode (wire-of k) x v)]
+          (case mode
+            :verbatim (assoc! acc (convert-key k) (verbatim v))
+            :schema   (assoc! acc (convert-key k) (schema v))
+            :strings  (assoc! acc (convert-key k)
+                              (if (map? v)
+                                (persistent!
+                                 (reduce-kv (fn [m k2 v2]
+                                              (assoc! m (key->string k2) (walk-message ops v2)))
+                                            (transient {})
+                                            v))
+                                (walk-message ops v)))
+            :protocol (assoc! acc (convert-key k) (walk-message ops v)))))
+      (transient {})
+      x))
+
+    (sequential? x) (mapv #(walk-message ops %) x)
+    :else           x))
+
+(defn encode-message
+  "Converts one JSON-RPC message from its library form (keyword keys) to its
+   wire form (string keys), ready for a JSON writer with no key function.
+
+   Protocol keys convert with `encode-key`. User data crosses verbatim: the
+   keys of `arguments` (when a map), `structuredContent`, `experimental` and
+   `metadata`, of `content` next to an `action`, and of `input` next to a
+   `type` of \"tool_use\", all go out as their full names, unconverted. The
+   values of `inputSchema`, `outputSchema` and `requestedSchema` are JSON
+   Schemas, where only the schema keywords convert. The keys of `inputRequests`
+   and `inputResponses` stay strings.
+
+   See docs/reference/MIGRATION-2.0.0.md.
+
+   Args:
+     message - A message with keyword keys
+
+   Returns:
+     The message with string keys."
+  [message]
+  (walk-message {:wire-of     encode-key
+                 :convert-key encode-key
+                 :verbatim    verbatim->wire
+                 :schema      encode-schema}
+                message))
+
+(defn decode-message
+  "Converts one JSON-RPC message from its wire form, as parsed with string
+   keys, to its library form.
+
+   The mirror of `encode-message`: protocol keys convert with `decode-key`,
+   the fields it names as user data have their keys turned into keywords with
+   the same spelling, and the schema fields go through the schema walk. The
+   keys of `inputRequests` and `inputResponses` stay strings.
+
+   See docs/reference/MIGRATION-2.0.0.md.
+
+   Args:
+     message - A message parsed from JSON with string keys
+
+   Returns:
+     The message with keyword keys."
+  [message]
+  (walk-message {:wire-of     key->string
+                 :convert-key decode-key
+                 :verbatim    wire->verbatim
+                 :schema      decode-schema}
+                message))
