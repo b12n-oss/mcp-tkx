@@ -10,7 +10,7 @@ MCP is camelCase on the wire and the library is kebab-case inside, so every tran
 {"properties": {"filePath": {"type": "string"}}, "required": ["file-path"]}
 ```
 
-so `required` named a property that didn't exist, and every call to that tool was invalid. Snake_case authors hit the same thing from the other side: `user_id` went out as `userId` while `required` still said `user_id`. The same rewrite turned `x-mcp-header`, the `2026-07-28` keyword that maps a parameter to an HTTP header, into `xMcpHeader`, and it renamed nested data. An argument `{"env": {"PATH_VAR": "x"}}` arrived as `{:env {:path-var "x"}}`, and a `structuredContent` key `"README.md"` went out as `"readmeMd"`.
+so `required` named a property that didn't exist, and every call to that tool was invalid. Snake_case authors hit the same thing from the other side: `user_id` went out as `userId` while `required` still said `user_id`. The same rewrite turned `x-mcp-header`, the `2026-07-28` keyword that maps a parameter to an HTTP header, into `xMcpHeader`, and it renamed nested data. An argument `{"env": {"PATH_VAR": "x"}}` arrived as `{:env {:path-var "x"}}`, and a `structuredContent` key `"file_name"` went out as `"fileName"`.
 
 With the new functions, protocol fields still convert and the data inside a message doesn't. The rules are in [Kebab-case key transformation](../guide/kebab-case-transformation.md#wire-to-clojure-key-reference). In short:
 

@@ -151,7 +151,7 @@ Everything under a verbatim field is verbatim, `_meta` keys and keys containing 
 - **Names stay as written.** The keys of `properties`, `patternProperties`, `$defs`, `definitions`, `dependentSchemas`, `dependentRequired` and `dependencies` are author names, and so are the entries of `required`. A property declared `:file-path` goes out as `"file-path"`, and `required` agrees with it. Inbound, `required` entries come back as strings.
 - **Instance data stays as written.** `enum`, `const`, `default` and `examples` hold values, not schema, so their keys follow the verbatim rule.
 
-Subschemas are walked wherever the JSON Schema dialect puts them: `items`, `prefixItems`, `additionalItems`, `additionalProperties`, `unevaluatedProperties`, `unevaluatedItems`, `contains`, `contentSchema`, `propertyNames`, `not`, `if`, `then`, `else`, `anyOf`, `oneOf` and `allOf`. Any other keyword converts its key and leaves its value alone.
+Subschemas are walked wherever the JSON Schema dialect puts them: `items`, `prefixItems`, `additionalItems`, `additionalProperties`, `unevaluatedProperties`, `unevaluatedItems`, `contains`, `contentSchema`, `propertyNames`, `not`, `if`, `then`, `else`, `anyOf`, `oneOf` and `allOf`. Any other keyword converts its key, and its value goes through the verbatim walk, so keys inside it keep their spelling and come back as strings.
 
 ### What still converts
 
@@ -233,7 +233,7 @@ Wiring (full version in [`example/cljc-server-stdio/src/example/my_server.cljc`]
       protocol/decode-message))
 ```
 
-Do not pass `:keywordize-keys true` to `js->clj`. It keywordises every key before `decode-message` runs, which destroys `_meta` and namespaced keys, and `decode-message` expects string keys. `clj->js` and `JSON.stringify` write keyword values as their name, which is what the encoder relies on.
+Do not pass `:keywordize-keys true` to `js->clj`. It keywordises every key before `decode-message` runs, which destroys `_meta` and namespaced keys, and `decode-message` expects string keys.
 
 ## Setup for HTTP / SSE
 
