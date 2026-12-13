@@ -44,6 +44,16 @@ camel-snake-kebab call. Round-tripping `io.modelcontextprotocol/protocolVersion`
 through a keyword drops the namespace, and no client recognises the field
 afterwards. Nothing throws. Tests in `protocol_2026_test.cljc` pin this.
 
+`protocol/encode-message` and `decode-message` are what transports call, and
+they build on those two. They convert protocol fields, carry user data
+(`arguments`, `structuredContent`, elicitation `content`, `tool_use` `input`,
+`experimental`, sampling `metadata`) verbatim, and walk a JSON Schema so that
+keywords convert while property names and `required` entries stay as written.
+`encode-key` and `decode-key` themselves don't change, `x-` included, because a
+transport that still uses them must behave as it did before. A new field that
+holds user data goes in `field-mode` in the `protocol` namespace and gets a
+test that fails on the old encoder.
+
 **`p/do` is not symmetric across hosts.** It often runs synchronously on
 the JVM and always defers on ClojureScript. A test that calls a
 promise-returning function and then reads state on the next line passes on

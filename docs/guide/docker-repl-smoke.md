@@ -47,7 +47,6 @@ parse, using the JDK's own HTTP client so there is nothing to install:
 (require '[mcp-toolkit.client :as client]
          '[mcp-toolkit.json-rpc :as json-rpc]
          '[mcp-toolkit.protocol :as protocol]
-         '[camel-snake-kebab.extras :as cske]
          '[cheshire.core :as json])
 
 (import '(java.net URI)
@@ -64,10 +63,10 @@ parse, using the JDK's own HTTP client so there is nothing to install:
     (.body (.send http req (HttpResponse$BodyHandlers/ofString)))))
 ```
 
-Now the session and the context. Note `protocol/encode-key` and
-`protocol/decode-key` rather than `camel-snake-kebab` directly: that is the
-difference between `_meta` surviving the trip and quietly losing its
-underscore. [Kebab-case key transformation](kebab-case-transformation.md) is
+Now the session and the context. Note `protocol/encode-message` and
+`protocol/decode-message` rather than a key function from `camel-snake-kebab`:
+they keep `_meta` from losing its underscore, and they carry tool arguments
+across with the keys you wrote. [Kebab-case key transformation](kebab-case-transformation.md) is
 the long version.
 
 ```clojure
@@ -82,19 +81,17 @@ the long version.
   {:session session
    :send-message
    (fn [message]
-     (let [wire  (cske/transform-keys protocol/encode-key message)
+     (let [wire  (protocol/encode-message message)
            reply (post-json (json/generate-string wire))]
        (when (seq reply)
          (->> (json/parse-string reply)
-              (cske/transform-keys protocol/decode-key)
+              protocol/decode-message
               (json-rpc/handle-message ctx)))
        nil))})
 ```
 
-`cske/transform-keys` takes the function first. Threading it with `->` passes
-the arguments the other way round and hands you the function itself, which
-serialises to `undefined` with no error at all. Use `->>`, or pass both
-arguments as above.
+`json/parse-string` is called without a key function on purpose.
+`decode-message` expects string keys and does the conversion itself.
 
 ## Ask the server what it is
 
@@ -199,7 +196,7 @@ it. `jolt docker:verify` runs the whole gate the same way, from a copy that obey
 - [The 2026-07-28 stateless revision](2026-07-28-stateless.md), for what
   `server/discover` replaced and how multi round-trip requests work.
 - [Kebab-case key transformation](kebab-case-transformation.md), for why the
-  transport uses `protocol/encode-key` rather than `camel-snake-kebab`.
+  transport uses `protocol/encode-message` rather than `camel-snake-kebab`.
 - [Streamable HTTP](streamable-http.md), for the server side of this transport.
 - [REPL workflow](repl-workflow.md), for editing a server's tools while a
   client stays connected.

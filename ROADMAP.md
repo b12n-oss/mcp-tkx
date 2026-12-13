@@ -90,17 +90,14 @@ unblocks the next.
 These are bugs or omissions in features the library already claims, so they
 come before anything new.
 
-- **Payload keys are rewritten at the JSON boundary.** The transports run
-  `protocol/encode-key` over the whole message, so a tool whose
-  `inputSchema` has a `user_id` property advertises `userId`, while its
-  `required` array still says `"user_id"`. The schema a client receives
-  contradicts itself. The same rewrite turns the `x-mcp-header` schema
-  keyword into `xMcpHeader`, and it reaches tool arguments,
-  `structuredContent`, elicitation `requestedSchema` and elicitation
-  `content`. `2026-07-28` loosened `inputSchema`, `outputSchema` and
-  `structuredContent` to arbitrary JSON, which makes this worse. User data
-  has to cross the boundary verbatim, the way `_meta` keys already do.
-  `GAPS.md` has the repro.
+- **Payload keys cross the JSON boundary verbatim.** Done in 2.0.0.
+  `protocol/encode-message` and `protocol/decode-message` convert protocol
+  fields and carry tool arguments, `structuredContent`, elicitation
+  `content`, `tool_use` `input`, `experimental` and sampling `metadata`
+  unchanged. In a JSON Schema they convert keywords and leave property names
+  and `required` entries alone, so `x-mcp-header` survives. `_meta` contents,
+  `error.data` and logging `data` still convert. `docs/reference/MIGRATION-2.0.0.md`
+  covers switching a transport.
 - **List entries drop fields.** `tool-list-handler` keeps only `:name`,
   `:title`, `:description`, `:input-schema`, `:icon` and `:output-schema`.
   Tool `annotations`, present since `2025-03-26`, never reach a client, and
