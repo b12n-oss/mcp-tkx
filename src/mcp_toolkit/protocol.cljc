@@ -191,15 +191,15 @@
 
 (defn- verbatim->wire
   "Walks user data on its way out: every map key becomes its full name as a
-   string, nothing is case-converted. Vectors and other sequentials map
-   element-wise, scalars pass through."
+   string, nothing is case-converted. Vectors, other sequentials and
+   sets map element-wise into vectors, scalars pass through."
   [x]
   (cond
     (map? x)        (persistent!
                      (reduce-kv (fn [m k v] (assoc! m (key->string k) (verbatim->wire v)))
                                 (transient {})
                                 x))
-    (sequential? x) (mapv verbatim->wire x)
+    (or (sequential? x) (set? x)) (mapv verbatim->wire x)
     :else           x))
 
 (defn- wire->verbatim
@@ -211,15 +211,15 @@
                      (reduce-kv (fn [m k v] (assoc! m (keyword (key->string k)) (wire->verbatim v)))
                                 (transient {})
                                 x))
-    (sequential? x) (mapv wire->verbatim x)
+    (or (sequential? x) (set? x)) (mapv wire->verbatim x)
     :else           x))
 
 (def ^:private schema-name-maps
   #{"properties" "patternProperties" "$defs" "definitions" "dependentSchemas"})
 
 (def ^:private schema-subschemas
-  #{"items" "prefixItems" "additionalProperties" "unevaluatedProperties"
-    "unevaluatedItems" "contains" "propertyNames" "not" "if" "then" "else"
+  #{"items" "prefixItems" "additionalItems" "additionalProperties"
+    "unevaluatedProperties" "unevaluatedItems" "contentSchema" "contains" "propertyNames" "not" "if" "then" "else"
     "anyOf" "oneOf" "allOf"})
 
 (def ^:private schema-data-keywords
@@ -232,17 +232,15 @@
 
 (defn- schema-key-kind
   "Classifies a schema keyword by its wire spelling. Returns the keyword's
-   kind (:name-map, :dependent-required, :required, :subschema, :data or
+   kind (:name-map, :dependent-required, :dependencies, :required, :subschema, :data or
    :other) and the wire string itself."
   [k]
   (let [full (key->string k)
-        wire (cond
-               (schema-passthrough-key? full) full
-               (keyword? k)                   (encode-key k)
-               :else                          full)]
+        wire (if (schema-passthrough-key? full) full (encode-key k))]
     [(cond
        (schema-name-maps wire)      :name-map
        (= "dependentRequired" wire) :dependent-required
+       (= "dependencies" wire)      :dependencies
        (= "required" wire)          :required
        (schema-subschemas wire)     :subschema
        (schema-data-keywords wire)  :data
@@ -289,11 +287,17 @@
     (persistent!
      (reduce-kv
       (fn [acc k v]
-        (let [[kind wire] (schema-key-kind k)
-              out-key     (if (schema-passthrough-key? wire) wire (encode-key k))]
-          (assoc! acc out-key
+        (let [[kind wire] (schema-key-kind k)]
+          (assoc! acc wire
                   (case kind
                     :name-map           (name-map-out encode-schema v)
+                    :dependencies       (name-map-out
+                                         (fn [dep]
+                                           (cond
+                                             (map? dep)        (encode-schema dep)
+                                             (sequential? dep) (mapv #(if (or (keyword? %) (string? %)) (key->string %) %) dep)
+                                             :else             dep))
+                                         v)
                     :dependent-required (name-map-out
                                          (fn [names]
                                            (if (sequential? names)
@@ -308,7 +312,7 @@
       (transient {})
       schema))
 
-    (sequential? schema) (mapv encode-schema schema)
+    (or (sequential? schema) (set? schema)) (mapv encode-schema schema)
     :else                schema))
 
 (defn ^:no-doc decode-schema
@@ -340,13 +344,14 @@
                   (case kind
                     :name-map           (name-map-in decode-schema v)
                     :dependent-required (name-map-in identity v)
+                    :dependencies       (name-map-in #(if (map? %) (decode-schema %) %) v)
                     :required           v
                     :subschema          (decode-schema v)
                     (:data :other)      (wire->verbatim v)))))
       (transient {})
       schema))
 
-    (sequential? schema) (mapv decode-schema schema)
+    (or (sequential? schema) (set? schema)) (mapv decode-schema schema)
     :else                schema))
 
 ;; ---------------------------------------------------------------------------
@@ -374,26 +379,30 @@
     "arguments"         (if (map? v) :verbatim :protocol)
     ("structuredContent" "experimental" "metadata") :verbatim
     "content"           (if (some? (sibling m "action")) :verbatim :protocol)
-    "input"             (if (= "tool_use" (sibling m "type")) :verbatim :protocol)
+    "input"             (let [t (sibling m "type")]
+                          (if (and (or (string? t) (keyword? t)) (= "tool_use" (name t)))
+                            :verbatim
+                            :protocol))
     ("inputSchema" "outputSchema" "requestedSchema") :schema
     ("inputRequests" "inputResponses") :strings
     :protocol))
 
 (defn- walk-message
   "Protocol-mode walk shared by both directions. `wire-of` gives a key's wire
-   spelling, `convert-key` converts it, `verbatim` and `schema` handle the
-   other two modes."
-  [{:keys [wire-of convert-key verbatim schema] :as ops} x]
+   spelling, computed once per key, `out-key` turns the key and that spelling
+   into the output key, `verbatim` and `schema` handle the other two modes."
+  [{:keys [wire-of out-key verbatim schema] :as ops} x]
   (cond
     (map? x)
     (persistent!
      (reduce-kv
       (fn [acc k v]
-        (let [mode (field-mode (wire-of k) x v)]
-          (case mode
-            :verbatim (assoc! acc (convert-key k) (verbatim v))
-            :schema   (assoc! acc (convert-key k) (schema v))
-            :strings  (assoc! acc (convert-key k)
+        (let [wire (wire-of k)
+              ok   (out-key k wire)]
+          (case (field-mode wire x v)
+            :verbatim (assoc! acc ok (verbatim v))
+            :schema   (assoc! acc ok (schema v))
+            :strings  (assoc! acc ok
                               (if (map? v)
                                 (persistent!
                                  (reduce-kv (fn [m k2 v2]
@@ -401,11 +410,11 @@
                                             (transient {})
                                             v))
                                 (walk-message ops v)))
-            :protocol (assoc! acc (convert-key k) (walk-message ops v)))))
+            :protocol (assoc! acc ok (walk-message ops v)))))
       (transient {})
       x))
 
-    (sequential? x) (mapv #(walk-message ops %) x)
+    (or (sequential? x) (set? x)) (mapv #(walk-message ops %) x)
     :else           x))
 
 (defn encode-message
@@ -429,7 +438,7 @@
      The message with string keys."
   [message]
   (walk-message {:wire-of     encode-key
-                 :convert-key encode-key
+                 :out-key     (fn [_ wire] wire)
                  :verbatim    verbatim->wire
                  :schema      encode-schema}
                 message))
@@ -452,7 +461,7 @@
      The message with keyword keys."
   [message]
   (walk-message {:wire-of     key->string
-                 :convert-key decode-key
+                 :out-key     (fn [_ wire] (decode-key wire))
                  :verbatim    wire->verbatim
                  :schema      decode-schema}
                 message))

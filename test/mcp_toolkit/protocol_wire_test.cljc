@@ -159,3 +159,34 @@
     (is (= {"mcp-toolkit/step/one" {:action "accept" :content {:a_b 1}}}
            (-> lib :params :input-responses)))
     (is (= wire (protocol/encode-message lib)))))
+
+(deftest schema-walks-additional-items-content-schema-dependencies
+  (let [lib  {:additional-items {:max-length 3}
+              :content-schema {:min-length 1}
+              :dependencies {:a {:max-length 2} :b [:c]}}
+        wire {"additionalItems" {"maxLength" 3}
+              "contentSchema" {"minLength" 1}
+              "dependencies" {"a" {"maxLength" 2} "b" ["c"]}}]
+    (is (= wire (protocol/encode-schema lib)))
+    (is (= {:additional-items {:max-length 3}
+            :content-schema {:min-length 1}
+            :dependencies {:a {:max-length 2} :b ["c"]}}
+           (protocol/decode-schema wire)))))
+
+(deftest schema-string-keywords-classify-by-wire-spelling
+  (is (= {"anyOf" [{"maxLength" 3}]}
+         (protocol/encode-schema {"any-of" [{:max-length 3}]}))))
+
+(deftest sets-are-walked-as-collections
+  (is (= {"jsonrpc" "2.0" "id" 1 "result" {"tags" [{"mimeType" "x"}]}}
+         (protocol/encode-message
+          {:jsonrpc "2.0" :id 1 :result {:tags #{{:mime-type "x"}}}})))
+  (is (= {"arguments" {"xs" [{"a_b" 1}]}}
+         (protocol/encode-message {:arguments {:xs #{{:a_b 1}}}})))
+  (is (= {:arguments {:xs [{:a_b 1}]}}
+         (protocol/decode-message {"arguments" {"xs" #{{"a_b" 1}}}}))))
+
+(deftest tool-use-input-with-keyword-type-is-verbatim
+  (is (= {"file_path" "a"}
+         (get (protocol/encode-message {:type :tool_use :input {:file_path "a"}})
+              "input"))))
