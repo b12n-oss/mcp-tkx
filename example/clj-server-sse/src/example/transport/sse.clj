@@ -9,24 +9,21 @@
    [taoensso.telemere :as tel]))
 
 ;; Convert camelCase ↔ kebab-case at the JSON boundary.
-;; The rules are subtle enough that they live in the library: `_meta` must keep
-;; its underscore, and namespaced keys such as the 2026-07-28 _meta fields must
-;; stay strings, since converting them loses the namespace on the way back out.
-(def object-mapper
-  (j/object-mapper {:decode-key-fn protocol/decode-key
-                    :encode-key-fn protocol/encode-key}))
-
+;; The key rules live in the library. JSON is read with string keys and handed
+;; to `decode-message`, and written only after `encode-message`, so tool
+;; arguments and other user data cross the boundary unchanged.
 (defn parse-message
   [ctx]
   (let [message (try
-                  (-> (j/read-value (-> ctx :req :body) object-mapper))
+                  (-> (j/read-value (-> ctx :req :body))
+                      protocol/decode-message)
                   (catch Exception _
                     nil))]
     message))
 
 (defn ->json
   [v]
-  (j/write-value-as-string v object-mapper))
+  (j/write-value-as-string (protocol/encode-message v)))
 
 (defn error-response
   [msg status & {:keys [headers]}]

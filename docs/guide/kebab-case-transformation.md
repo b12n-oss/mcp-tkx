@@ -34,25 +34,29 @@ You never write `:inputSchema` in handler code. The toolkit's internal handlers 
 
 ## Where the conversion happens
 
-In the canonical wiring ([`example/cljc-server-stdio/src/example/my_server.cljc`](https://github.com/b12n-oss/mcp-tkx/blob/main/example/cljc-server-stdio/src/example/my_server.cljc)):
+Two functions in `mcp-toolkit.protocol` do it, one per direction:
 
-```clojure
-;; Outbound: kebab-case → camelCase string keys
+- `protocol/decode-message` takes a JSON-RPC message parsed with plain string keys and returns the library's version of it, with kebab-case keyword keys.
+- `protocol/encode-message` takes a library message and returns one with string keys, ready for a JSON writer that has no key function.
+
+A transport parses with the default mapper, calls `decode-message`, and on the way out calls `encode-message` and writes with the default mapper. In the canonical wiring ([`example/cljc-server-stdio/src/example/my_server.cljc`](https://github.com/b12n-oss/mcp-tkx/blob/main/example/cljc-server-stdio/src/example/my_server.cljc)):
+
+```clojure fragment
+;; Outbound: kebab-case keywords -> camelCase string keys
 (def context
   {:session session
-   :send-message (let [^OutputStreamWriter writer *out*
-                       json-mapper (j/object-mapper {:encode-key-fn protocol/encode-key})]
+   :send-message (let [^OutputStreamWriter writer *out*]
                    (fn [message]
-                     (.write writer (j/write-value-as-string message json-mapper))
+                     (.write writer (j/write-value-as-string (protocol/encode-message message)))
                      (.write writer "\n")
                      (.flush writer)))})
 
-;; Inbound: camelCase → kebab-case keyword keys
+;; Inbound: camelCase string keys -> kebab-case keywords
 (defn listen-messages [context reader]
-  (let [json-mapper (j/object-mapper {:decode-key-fn protocol/decode-key})]
+  (let [{:keys [send-message]} context]
     (loop []
       (when-some [line (.readLine reader)]
-        (let [message (try (j/read-value line json-mapper)
+        (let [message (try (protocol/decode-message (j/read-value line))
                            (catch Exception _
                              (send-message json-rpc/parse-error-response)
                              nil))]
@@ -60,15 +64,9 @@ In the canonical wiring ([`example/cljc-server-stdio/src/example/my_server.cljc`
           (recur))))))
 ```
 
-The two `j/object-mapper` calls are doing all the work:
+The functions are field-aware because a message holds two kinds of keys. Protocol fields such as `inputSchema` and `isError` are the library's, so they convert. Keys that a tool author chose (a property name, an argument, a `structuredContent` field) belong to the author, so they cross unchanged. Converting those too is what produced a schema with `"properties": {"filePath": ...}` next to `"required": ["file-path"]`. See [Wire-to-Clojure key reference](#wire-to-clojure-key-reference) for exactly which fields are which.
 
-- **Outbound**: `:encode-key-fn protocol/encode-key` runs on every keyword as Jackson serializes the result map. `:input-schema` becomes `"inputSchema"`. Strings already in camelCase pass through unchanged.
-
-- **Inbound**: `:decode-key-fn protocol/decode-key` runs on every JSON object key as Jackson deserializes. `"inputSchema"` becomes `:input-schema`. Already-kebab strings pass through unchanged.
-
-**Use `protocol/encode-key` and `protocol/decode-key`, not `camel-snake-kebab`
-directly.** They wrap `csk` and add the two exceptions the protocol requires,
-and both exceptions fail silently if you skip them:
+`protocol/encode-key` and `protocol/decode-key` are still public. They convert one key, and the message functions build on them. **Use them, or the message functions, rather than `camel-snake-kebab` directly.** They wrap `csk` and add the two exceptions the protocol requires, and both exceptions fail silently if you skip them:
 
 - **A leading underscore survives.** `"_meta"` decodes to `:_meta`. Raw
   `csk/->kebab-case-keyword` returns `:meta`, so every `_meta` field on the
@@ -82,7 +80,7 @@ and both exceptions fail silently if you skip them:
 Ordinary fields behave identically either way, which is exactly why the
 difference is easy to miss until a `_meta` field goes missing in production.
 
-The transformation is **shallow per JSON object** but **deep across the document**, Jackson recurses into nested objects automatically. You don't need to walk anything yourself.
+Both message functions walk the whole document, so you don't walk anything yourself. A set anywhere in a message is written as a JSON array.
 
 ## Wire-to-Clojure key reference
 
@@ -127,7 +125,37 @@ This is the table of every conversion that fires in the MCP protocol, pulled fro
 | `uriTemplate` | `:uri-template` |
 | `serverInstructions` | `:server-instructions` |
 
-When in doubt: write kebab-case. If the spec says camelCase, the conversion table covers it.
+When in doubt: write kebab-case for protocol fields. If the spec says camelCase, the table above covers it.
+
+### Which keys cross unchanged
+
+Some fields hold data the tool author or the client chose, so their keys keep the spelling they were written with. Outbound, a keyword key becomes its full name (`:file-path` goes out as `"file-path"`) and a string key stays as it is. Inbound, each key becomes a keyword with the same spelling (`"user_id"` becomes `:user_id`, `"maxResults"` becomes `:maxResults`, `"src/a.clj"` becomes `:src/a.clj`).
+
+| Field | Rule |
+|---|---|
+| `arguments` in `tools/call`, `prompts/get` and `completion/complete` `context` | Verbatim when the value is an object. A `prompts/list` entry's `arguments` is an array of protocol objects, so it converts as usual. |
+| `structuredContent` | Verbatim. |
+| `content` of an elicitation result | Verbatim when the object has an `action` beside it. Everywhere else `content` is a content block and converts. |
+| `input` of a sampling `tool_use` block | Verbatim. |
+| `experimental` in client and server capabilities | Verbatim. |
+| `metadata` in `sampling/createMessage` params | Verbatim. |
+| `inputRequests` and `inputResponses` (2026-07-28) | The map's own keys stay strings in both directions. Each value goes through the normal rules. |
+
+Everything under a verbatim field is verbatim, `_meta` keys and keys containing a slash included.
+
+### JSON Schemas
+
+`inputSchema`, `outputSchema` and an elicitation `requestedSchema` are JSON Schema documents, and the walk treats their keys in three ways.
+
+- **Keywords convert.** `:max-length` and `:maxLength` both go out as `"maxLength"`, and come back as `:max-length`. This holds whether you wrote the keyword as a keyword or a string, so `"any-of"` and `:any-of` are the same keyword. Keys starting with `$` (`$ref`, `$defs`) and `x-` (`x-mcp-header`) stay verbatim.
+- **Names stay as written.** The keys of `properties`, `patternProperties`, `$defs`, `definitions`, `dependentSchemas`, `dependentRequired` and `dependencies` are author names, and so are the entries of `required`. A property declared `:file-path` goes out as `"file-path"`, and `required` agrees with it. Inbound, `required` entries come back as strings.
+- **Instance data stays as written.** `enum`, `const`, `default` and `examples` hold values, not schema, so their keys follow the verbatim rule.
+
+Subschemas are walked wherever the JSON Schema dialect puts them: `items`, `prefixItems`, `additionalItems`, `additionalProperties`, `unevaluatedProperties`, `unevaluatedItems`, `contains`, `contentSchema`, `propertyNames`, `not`, `if`, `then`, `else`, `anyOf`, `oneOf` and `allOf`. Any other keyword converts its key, and its value goes through the verbatim walk, so keys inside it go out as strings with their spelling and come back as keywords with the same spelling.
+
+### What still converts
+
+Three places hold arbitrary JSON but still go through the old rules: the contents of `_meta` (underscore and namespaced keys stay, ordinary keys convert), `error.data` in a JSON-RPC error, and the `data` of a logging notification. See [the 2.0.0 migration guide](https://github.com/b12n-oss/mcp-tkx/blob/main/docs/reference/MIGRATION-2.0.0.md#what-still-converts).
 
 ## Edge case: keys that are already lowercase or that contain non-ASCII
 
@@ -162,83 +190,76 @@ Library deps:
 
 Wiring (full version in [`example/cljc-server-stdio/src/example/my_server.cljc`](https://github.com/b12n-oss/mcp-tkx/blob/main/example/cljc-server-stdio/src/example/my_server.cljc)):
 
-```clojure
+```clojure fragment
 (:require
  [jsonista.core :as j]
  [mcp-toolkit.protocol :as protocol])
 
-;; Two mappers, one per direction. protocol/* rather than csk/* directly,
-;; so _meta and namespaced keys survive the round trip.
-(def out-mapper (j/object-mapper {:encode-key-fn protocol/encode-key}))
-(def in-mapper  (j/object-mapper {:decode-key-fn protocol/decode-key}))
-
-;; Outbound
+;; Outbound: no key function on the mapper, the library has already
+;; converted the keys.
 (defn send-line [^OutputStreamWriter writer message]
-  (.write writer (j/write-value-as-string message out-mapper))
+  (.write writer (j/write-value-as-string (protocol/encode-message message)))
   (.write writer "\n")
   (.flush writer))
 
-;; Inbound
+;; Inbound: parse with string keys, then decode.
 (defn read-line! [reader]
   (when-some [line (.readLine reader)]
-    (j/read-value line in-mapper)))
+    (protocol/decode-message (j/read-value line))))
 ```
 
-`jsonista` is a Jackson wrapper, so the encoding is fast (~5x faster than `cheshire` in microbenchmarks) and predictable.
+`jsonista` is a Jackson wrapper, so the encoding is fast (~5x faster than `cheshire` in microbenchmarks) and predictable. Any writer that takes plain string keys works the same way: `cheshire` on Babashka, `clojure.data.json`, or `js/JSON` on Node.
 
 ## Setup for shadow-cljs / Node.js
 
-The Node side uses `camel-snake-kebab.extras` to walk nested maps, since `JSON.parse` has no analogue to Jackson's `:decode-key-fn`. The key functions are the same `protocol/*` pair:
+`JSON.parse` has no key function, so the Node side was always parse, then convert. The conversion is now one call each way:
 
-```clojure
+```clojure fragment
 (:require
- [camel-snake-kebab.extras :as cske]
  [mcp-toolkit.protocol :as protocol])
 
 ;; Outbound
 (defn send-message [message]
   (js/process.stdout.write
-   (-> (cske/transform-keys protocol/encode-key message)
+   (-> (protocol/encode-message message)
        clj->js
        js/JSON.stringify
        (str "\n"))))
 
 ;; Inbound
 (defn parse-line [line]
-  (->> (js->clj (js/JSON.parse line))
-       (cske/transform-keys protocol/decode-key)))
+  (-> (js/JSON.parse line)
+      js->clj
+      protocol/decode-message))
 ```
 
-Two things to get right here, both of which fail quietly:
-
-`cske/transform-keys` takes the function first and the collection second. Threading with `->` puts the collection first and returns the *function object*, which `clj->js` and `JSON.stringify` happily turn into `undefined` with no error. Use `->>`, or pass both arguments explicitly as above.
-
-Do not pass `:keywordize-keys true` to `js->clj`. It keywordises every key before `transform-keys` runs, which destroys `_meta` and namespaced keys before `protocol/decode-key` ever sees them. Let `transform-keys` do the conversion on string keys.
-
-`cske/transform-keys` walks the entire tree applying the conversion. It's slower than Jackson's stream-based per-key conversion but simpler.
+Do not pass `:keywordize-keys true` to `js->clj`. It keywordises every key before `decode-message` runs, which destroys `_meta` and namespaced keys, and `decode-message` expects string keys.
 
 ## Setup for HTTP / SSE
 
-The same pattern applies in [`example/clj-server-sse/`](https://github.com/b12n-oss/mcp-tkx/tree/main/example/clj-server-sse), http-kit + reitit middleware reads the request body, applies the inbound mapper, hands the Clojure map to `json-rpc/handle-message`, and writes the response back via the outbound mapper. The transport changes; the kebab-case story doesn't.
+The same pattern applies in [`example/clj-server-sse/`](https://github.com/b12n-oss/mcp-tkx/tree/main/example/clj-server-sse), http-kit + reitit middleware reads the request body, parses it and calls `decode-message`, hands the Clojure map to `json-rpc/handle-message`, and writes the response back through `encode-message`. The transport changes; the kebab-case story doesn't.
 
-## When NOT to convert
+## Writing JSON Schemas
 
-The `:input-schema` and `:output-schema` values are **JSON Schema documents**, not MCP protocol fields. JSON Schema spec keys are camelCase (`additionalProperties`, `minLength`, `oneOf`). When you write a tool's input schema:
+The `:input-schema` and `:output-schema` values are JSON Schema documents, and the message functions know it. You can write the keywords either way, and property names go out exactly as you spell them:
 
 ```clojure
 {:type "object"
- :properties {:text {:type "string"
-                     :minLength 1}}     ; ← camelCase
- :additionalProperties false             ; ← camelCase
- :required [:text]}
+ :properties {:file-path {:type "string"
+                          :min-length 1}}   ; goes out as "minLength"
+ :additional-properties false               ; goes out as "additionalProperties"
+ :required [:file-path]}                    ; "file-path", matching the property
 ```
 
-Whether to write these as kebab (`:min-length`, `:additional-properties`) and let the encoder convert them is a judgment call, if a downstream consumer of your tool registry reads the schema directly without going through the encoder, they'll see kebab-case where JSON Schema convention expects camelCase. The conservative choice is to write JSON Schema keys as camelCase strings or camelCase keywords from the start, accepting that one map in your code base mixes both casing styles.
+Both `:min-length` and `:minLength` reach the wire as `minLength`, so pick one style and keep to it. The property name is the one decision that now belongs to you. The client sees `file-path` and sends `file-path` back, and the handler receives `{:file-path ...}`. If you want the client to see `filePath`, write `:filePath`, and the handler receives `:filePath`.
 
-The 2025-11-25 spec settles this by adopting JSON Schema 2020-12 explicitly, see [2025-11-25 features](2025-11-25-features.md) §JSON Schema dialect.
+A transport that still uses `encode-key` and `decode-key` through a JSON mapper doesn't get any of this. It converts every key, including property names, and that is how a schema ends up with a property `filePath` and a `required` entry `file-path`. [Switch it](https://github.com/b12n-oss/mcp-tkx/blob/main/docs/reference/MIGRATION-2.0.0.md#switching-a-transport).
+
+The 2025-11-25 spec adopts JSON Schema 2020-12 explicitly, see [2025-11-25 features](2025-11-25-features.md) §JSON Schema dialect.
 
 ## See also
 
 - [Architecture](architecture.md): the message lifecycle that this conversion sits at the boundary of.
 - [Extraction recipes](extraction-recipes.md): Recipe 1 lifts this kebab-case transport pattern out of the toolkit for use in other JSON-RPC services.
+- [Migrating to 2.0.0](https://github.com/b12n-oss/mcp-tkx/blob/main/docs/reference/MIGRATION-2.0.0.md): what changed for tool authors, clients and transports.
 - The canonical wiring is in [`example/cljc-server-stdio/src/example/my_server.cljc`](https://github.com/b12n-oss/mcp-tkx/blob/main/example/cljc-server-stdio/src/example/my_server.cljc).

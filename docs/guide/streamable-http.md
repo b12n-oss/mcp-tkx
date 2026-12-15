@@ -2,7 +2,7 @@
 
 The **Streamable HTTP** transport (MCP `2025-03-26`, refined `2025-06-18`) is the current transport for remote MCP servers. It supersedes the older HTTP+SSE transport (`2024-11-05`) used by the [`clj-server-sse`](https://github.com/b12n-oss/mcp-tkx/tree/main/example/clj-server-sse) example. This fork ships a complete reference implementation at [`example/clj-server-streamable-http/`](https://github.com/b12n-oss/mcp-tkx/tree/main/example/clj-server-streamable-http).
 
-Like everything else in `mcp-toolkit`, the transport is just an adapter over the I/O-agnostic core: it decodes wire JSON to kebab-case, hands each message to `json-rpc/handle-message`, and supplies a `:send-message` fn. See [Architecture](architecture.md) for that contract and [Kebab-case key transformation](kebab-case-transformation.md) for the JSON boundary.
+Like everything else in `mcp-toolkit`, the transport is just an adapter over the I/O-agnostic core: it decodes wire JSON with `protocol/decode-message`, hands each message to `json-rpc/handle-message`, and supplies a `:send-message` fn. See [Architecture](architecture.md) for that contract and [Kebab-case key transformation](kebab-case-transformation.md) for the JSON boundary.
 
 ## Why Streamable HTTP over HTTP+SSE
 

@@ -13,7 +13,6 @@
       (java.io OutputStreamWriter))]
     :cljs
     [(:require
-      [camel-snake-kebab.extras :as cske]
       [clojure.string :as str]
       [example.server-content :as content]
       [mcp-toolkit.json-rpc :as json-rpc]
@@ -36,25 +35,24 @@
 #?(:clj
    (def context
      {:session session
-      :send-message (let [^OutputStreamWriter writer *out*
-                          ;; Convert kebab-case keywords to camelCase strings for wire format
-                          json-mapper (j/object-mapper {:encode-key-fn protocol/encode-key})]
+      :send-message (let [^OutputStreamWriter writer *out*]
                       (fn [message]
-                        (.write writer (j/write-value-as-string message json-mapper))
+                        ;; Convert kebab-case keywords to camelCase strings for wire format
+                        (.write writer (j/write-value-as-string (protocol/encode-message message)))
                         (.write writer "\n")
                         (.flush writer)))}))
 #?(:clj
    (defn listen-messages [context
                           ^LineNumberingPushbackReader reader]
-     (let [{:keys [send-message]} context
-           ;; Convert camelCase strings to kebab-case keywords for idiomatic Clojure
-           json-mapper (j/object-mapper {:decode-key-fn protocol/decode-key})]
+     (let [{:keys [send-message]} context]
        (loop []
          ;; line = nil means that the reader is closed
          (when-some [line (.readLine reader)]
            (let [message (try
                            ;; In this simple example, we naively assume that there is a json object per line.
-                           (-> (j/read-value line json-mapper))
+                           ;; Convert camelCase strings to kebab-case keywords for idiomatic Clojure
+                           (-> (j/read-value line)
+                               protocol/decode-message)
                            (catch Exception e
                              (send-message json-rpc/parse-error-response)
                              nil))]
@@ -81,11 +79,7 @@
      {:session session
       :send-message (fn [message]
                       ;; Convert kebab-case keywords to camelCase strings for wire format.
-                      ;; transform-keys takes the fn first, so the arguments are
-                      ;; passed explicitly here. Threading with -> would put the
-                      ;; message first and return the fn itself, which stringifies
-                      ;; to "undefined" without raising.
-                      (js/process.stdout.write (-> (cske/transform-keys protocol/encode-key message)
+                      (js/process.stdout.write (-> (protocol/encode-message message)
                                                    clj->js
                                                    js/JSON.stringify
                                                    (str "\n"))))}))
@@ -106,7 +100,7 @@
                                                     (-> line
                                                         js/JSON.parse
                                                         js->clj
-                                                        (->> (cske/transform-keys protocol/decode-key)))
+                                                        protocol/decode-message)
                                                     (catch js/SyntaxError e
                                                       (json-rpc/send-message context json-rpc/parse-error-response)
                                                       (js/process.stderr.write (str "<<-" line "->>"))

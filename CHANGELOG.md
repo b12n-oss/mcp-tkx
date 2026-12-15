@@ -14,6 +14,19 @@ Versions prior to v0.1.0 are considered experimental, their API may change.
 
 ## [Unreleased]
 
+### Added
+- `protocol/encode-message` and `protocol/decode-message`. A transport reads JSON with string keys, calls `decode-message`, and writes after `encode-message`, with no key function on its JSON mapper. Protocol fields convert as before. Tool and prompt `arguments`, `structuredContent`, elicitation `content`, `tool_use` `input`, capability `experimental` and sampling `metadata` cross verbatim, and a JSON Schema converts its keywords while property names and `required` entries stay as written.
+
+### Changed
+- **Breaking:** a transport that switches to `encode-message` and `decode-message` hands tool handlers their arguments under the keys the client sent. A property declared `:user_id` or `:maxResults` now arrives as `:user_id` or `:maxResults`, where it used to arrive as `:user-id` or `:max-results`. Kebab-case properties are unaffected on the Clojure side, but clients now see `file-path` where they saw `filePath`. A transport that keeps `encode-key` and `decode-key` in its JSON mapper behaves as before. See `docs/reference/MIGRATION-2.0.0.md`.
+- The four example transports use the new functions, and `jolt bb:smoke` round-trips them on Babashka.
+- Still converted: `_meta` contents, `error.data` and the `data` of logging notifications.
+
+### Fixed
+- A tool schema whose property was written in kebab-case or snake_case no longer contradicts itself. The property `:file-path` went out as `filePath` while `required` said `file-path`, so `required` named a property that didn't exist.
+- The `x-mcp-header` schema keyword, and other `x-` keywords, are written as they are instead of as `xMcpHeader`.
+- Nested data is no longer renamed: keys inside tool arguments, `structuredContent` and elicitation `content` keep their spelling in both directions, and distinct keys such as `foo_bar`, `fooBar` and `foo-bar` no longer collapse into one.
+
 ## [1.0.0] - 2026-12-12
 
 The first release numbered with semver. It has everything in `v2026-07-28`,

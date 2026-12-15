@@ -381,17 +381,21 @@ new revision renumbered it.
 Two rules, and both fail silently if you get them wrong.
 
 A key beginning with an underscore keeps it. A key containing a slash passes
-through verbatim as a string. Everything else converts between camelCase and
-kebab-case as usual. The library ships this, so use it rather than reaching
-for camel-snake-kebab directly:
+through verbatim as a string. Everything else in a protocol field converts
+between camelCase and kebab-case as usual, while tool arguments, structured
+content and the property names in a schema cross unchanged. The library ships
+all of this, so parse with string keys, call `decode-message`, and write
+through `encode-message`, rather than reaching for camel-snake-kebab directly:
 
 ```clojure
 (require '[jsonista.core :as j]
          '[mcp-toolkit.protocol :as protocol])
 
-(def object-mapper
-  (j/object-mapper {:decode-key-fn protocol/decode-key
-                    :encode-key-fn protocol/encode-key}))
+(defn read-message [s]
+  (protocol/decode-message (j/read-value s)))
+
+(defn write-message [message]
+  (j/write-value-as-string (protocol/encode-message message)))
 ```
 
 The reason is worth knowing, because the failure is invisible. Every

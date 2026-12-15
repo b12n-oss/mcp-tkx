@@ -76,20 +76,18 @@ The server's `main` is in [`example/cljc-server-stdio/src/example/my_server.cljc
 ;; 2. Context, wires the send-message fn (transport-specific)
 (def context
   {:session session
-   :send-message (let [^OutputStreamWriter writer *out*
-                       json-mapper (j/object-mapper {:encode-key-fn protocol/encode-key})]
+   :send-message (let [^OutputStreamWriter writer *out*]
                    (fn [message]
-                     (.write writer (j/write-value-as-string message json-mapper))
+                     (.write writer (j/write-value-as-string (protocol/encode-message message)))
                      (.write writer "\n")
                      (.flush writer)))})
 
 ;; 3. Inbound, read JSON-RPC lines, decode, hand to the toolkit
 (defn listen-messages [context reader]
-  (let [{:keys [send-message]} context
-        json-mapper (j/object-mapper {:decode-key-fn protocol/decode-key})]
+  (let [{:keys [send-message]} context]
     (loop []
       (when-some [line (.readLine reader)]
-        (let [message (try (j/read-value line json-mapper)
+        (let [message (try (protocol/decode-message (j/read-value line))
                            (catch Exception _
                              (send-message json-rpc/parse-error-response)
                              nil))]

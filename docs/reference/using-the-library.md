@@ -42,10 +42,11 @@ The process is best described in the example projects which are well commented:
 > **This section is preserved from upstream and is not the wiring this fork
 > uses.** Raw `camel-snake-kebab` strips the underscore from `_meta` and mangles
 > namespaced keys, both of which this fork's `2025-11-25` and `2026-07-28`
-> support depends on. Use `mcp-toolkit.protocol/encode-key` and
-> `mcp-toolkit.protocol/decode-key` instead, which are that library plus those
-> two exceptions. See
-> [Kebab-case key transformation](../guide/kebab-case-transformation.md).
+> support depends on. Use `mcp-toolkit.protocol/encode-message` and
+> `mcp-toolkit.protocol/decode-message` instead. They convert protocol fields
+> and carry tool arguments and schema property names across unchanged. See
+> [Kebab-case key transformation](../guide/kebab-case-transformation.md) and
+> [Migrating to 2.0.0](MIGRATION-2.0.0.md).
 
 The library uses kebab-case internally. At the transport layer, use `camel-snake-kebab` to convert:
 

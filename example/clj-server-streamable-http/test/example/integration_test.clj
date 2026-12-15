@@ -3,7 +3,9 @@
    [clojure.string :as str]
    [clojure.test :refer [deftest is testing use-fixtures]]
    [example.my-server :as srv]
-   [example.transport.streamable-http :as t])
+   [example.transport.streamable-http :as t]
+   [jsonista.core :as j]
+   [mcp-toolkit.server :as server])
   (:import
    (java.net URI)
    (java.net.http HttpClient HttpRequest HttpRequest$BodyPublishers
@@ -71,6 +73,37 @@
     (is (= 200 (.statusCode resp)))
     (is (str/includes? (str (header-val resp "content-type")) "application/json"))
     (is (some #(= "parentify" (:name %)) (get-in (decode resp) [:result :tools])))))
+
+(deftest tools-list-schema-names-agree
+  ;; The schema's property name and its required entry must leave the wire
+  ;; spelled the same way, whatever the casing of the Clojure keyword.
+  (let [file-tool {:name "read-file"
+                   :description "A tool whose input schema has a kebab-case property."
+                   :input-schema {:type "object"
+                                  :properties {:file-path {:type "string"}}
+                                  :required [:file-path]}
+                   :tool-fn (fn [_ctx _args] {:content []})}
+        sys (srv/start-http
+             (-> srv/default-transport-env
+                 (assoc :create-session-fn
+                        (fn [_ctx _sid]
+                          (atom (server/create-session {:tools [file-tool]}))))
+                 t/ctx-start)
+             {:bind "127.0.0.1" :port 0})
+        port (.getPort (::srv/server sys))]
+    (binding [*base* (str "http://127.0.0.1:" port)]
+      (try
+        (let [sid  (handshake!)
+              resp (post {:jsonrpc "2.0" :id 1 :method "tools/list"}
+                         {"mcp-session-id" sid
+                          "mcp-protocol-version" "2025-11-25"})
+              tool (-> (j/read-value (.body resp))
+                       (get-in ["result" "tools"])
+                       first)
+              schema (get tool "inputSchema")]
+          (is (contains? (get schema "properties") "file-path"))
+          (is (= ["file-path"] (get schema "required"))))
+        (finally (srv/stop-http sys))))))
 
 (deftest tools-call-parentify-streams-then-closes
   (let [sid  (handshake!)
