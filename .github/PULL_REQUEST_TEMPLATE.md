@@ -5,7 +5,7 @@
 ## Checks
 
 - [ ] `jolt ci` passes locally. CI runs it too, but don't make CI the first place it runs.
-- [ ] The suite is still at **236 tests, 0 failures**, or the count moved
+- [ ] The suite is still at **268 tests, 0 failures**, or the count moved
       and I say below why.
 - [ ] A regression fix has a test that fails without the fix, and I
       checked it fails by reverting the fix rather than assuming.
