@@ -14,6 +14,8 @@ Versions prior to v0.1.0 are considered experimental, their API may change.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-15
+
 ### Added
 - `protocol/encode-message` and `protocol/decode-message`. A transport reads JSON with string keys, calls `decode-message`, and writes after `encode-message`, with no key function on its JSON mapper. Protocol fields convert as before. Tool and prompt `arguments`, `structuredContent`, elicitation `content`, `tool_use` `input`, capability `experimental` and sampling `metadata` cross verbatim, and a JSON Schema converts its keywords while property names and `required` entries stay as written.
 
