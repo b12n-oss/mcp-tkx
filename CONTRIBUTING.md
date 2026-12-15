@@ -16,7 +16,7 @@ own machine before you open a PR so CI isn't where you find out.
 jolt ci
 ```
 
-**The suite must stay at 236 tests and 0 failures.** If the test count
+**The suite must stay at 268 tests and 0 failures.** If the test count
 moves, either your change added tests or it broke something, and you
 should know which. **Do not gate on the assertion count.** It is
 nondeterministic and has been observed anywhere from 1379 to 1385 without
