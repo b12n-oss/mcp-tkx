@@ -23,7 +23,7 @@ There is no Clojars release. Depend on it by git tag:
 
 ```clojure
 {:deps {io.github.b12n-oss/mcp-tkx
-        {:git/tag "v1.0.0" :git/sha "a34b59c"}}}
+        {:git/tag "v2.0.0" :git/sha "b780b28"}}}
 ```
 
 Tags are what to pin to. They move only when a release is cut, so your
